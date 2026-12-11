@@ -15,13 +15,19 @@ from .media_common import (
     upload_media_file,
 )
 
-_API_MODELS = ["wan3.0-video-wd"]
-_DEFAULT_MODEL = "wan3.0-video-wd"
+_WAN_WD = "wan3.0-video-wd"
+_WAN_QY = "wan3.0-video-qy"
+_WAN_CH = "happywan-ch"
+_WAN_PRIME = "happywan-Prime-ch"
+_API_MODELS = [_WAN_CH, _WAN_PRIME, _WAN_WD, _WAN_QY]
+_DEFAULT_MODEL = _WAN_CH
 _MODELS = combo_models(_API_MODELS)
 _MAX_IMAGES = 9
-_RESOLUTIONS = ["480P", "720P", "1080P"]
-_SIZES = ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16"]
-_DURATIONS = [str(i) for i in range(2, 31)]
+_WD_RESOLUTIONS = ["480P", "720P", "1080P"]
+_CH_RESOLUTIONS = ["480p", "720p", "1080p", "4k"]
+_RESOLUTIONS = ["480P", "720P", "1080P", "4k", "480p", "720p", "1080p"]
+_SIZES = ["16:9", "4:3", "1:1", "3:4", "9:16"]
+_DURATIONS = [str(i) for i in range(2, 46)]
 _DEFAULT_RESOLUTION = "720P"
 _DEFAULT_SIZE = "16:9"
 _DEFAULT_DURATION = 5
@@ -32,34 +38,85 @@ def _normalize_model(model):
     return pick_model(model, _API_MODELS, _DEFAULT_MODEL)
 
 
-def _normalize_resolution(raw):
-    v = str(raw or "").upper()
-    return v if v in _RESOLUTIONS else _DEFAULT_RESOLUTION
+def _is_ch(model):
+    return model in (_WAN_CH, _WAN_PRIME)
+
+
+def _is_qy(model):
+    return model == _WAN_QY
+
+
+def _duration_min(model):
+    return 4 if model == _WAN_PRIME else 2
+
+
+def _duration_max(model):
+    return 45 if _is_ch(model) else 30
 
 
 def _normalize_size(raw):
     return raw if raw in _SIZES else _DEFAULT_SIZE
 
 
-def _clamp_duration(raw):
+def _normalize_resolution(model, raw):
+    if _is_ch(model):
+        v = str(raw or "").lower()
+        return v if v in _CH_RESOLUTIONS else "720p"
+    v = str(raw or "").upper()
+    if v == "4K":
+        v = "1080P"
+    return v if v in _WD_RESOLUTIONS else _DEFAULT_RESOLUTION
+
+
+def _clamp_duration(model, raw):
+    lo, hi = _duration_min(model), _duration_max(model)
     try:
         n = int(float(raw))
     except Exception:
         n = _DEFAULT_DURATION
-    return max(2, min(30, n))
+    return max(lo, min(hi, n))
 
 
-def _build_body(prompt, model, resolution, size, duration, image_urls, video_urls, audio_urls):
-    body = {
-        "model": _normalize_model(model),
-        "prompt": prompt or "",
-        "resolution": _normalize_resolution(resolution),
-        "size": _normalize_size(size),
-        "duration": _clamp_duration(duration),
-    }
+def _build_body(prompt, model, resolution, size, duration, image_urls, video_urls, audio_urls, audio=True):
+    model = _normalize_model(model)
+    size = _normalize_size(size)
+    resolution = _normalize_resolution(model, resolution)
+    duration = _clamp_duration(model, duration)
     images = [u for u in (image_urls or []) if u][:_MAX_IMAGES]
     videos = [u for u in (video_urls or []) if u][:1]
     audios = [u for u in (audio_urls or []) if u][:1]
+
+    if _is_qy(model):
+        media = (
+            [{"type": "reference_image", "url": u} for u in images]
+            + [{"type": "reference_audio", "url": u} for u in audios]
+            + [{"type": "reference_video", "url": u} for u in videos]
+        )
+        inp = {"prompt": prompt or ""}
+        if media:
+            inp["media"] = media
+        return {
+            "model": model,
+            "input": inp,
+            "parameters": {
+                "resolution": resolution,
+                "ratio": size,
+                "duration": duration,
+                "audio": audio is not False,
+            },
+        }
+
+    body = {
+        "model": model,
+        "prompt": prompt or "",
+        "resolution": resolution,
+        "duration": duration,
+    }
+    if _is_ch(model):
+        body["ratio"] = size
+    else:
+        body["size"] = size
+        body["audio"] = audio is not False
     if images:
         body["image_urls"] = images
     if videos:
@@ -70,7 +127,7 @@ def _build_body(prompt, model, resolution, size, duration, image_urls, video_url
 
 
 def _run_once(api_key, prompt, model, resolution, size, duration,
-              image_tensors, video_path, audio_path, save_path="", filename=""):
+              image_tensors, video_path, audio_path, save_path="", filename="", audio=True):
     if not (prompt or "").strip():
         raise ValueError("wan-video 请输入提示词")
     image_urls = [upload_image(api_key, t) for t in (image_tensors or []) if t is not None][:_MAX_IMAGES]
@@ -79,6 +136,7 @@ def _run_once(api_key, prompt, model, resolution, size, duration,
     body = _build_body(
         prompt.strip(), model, resolution, size, duration,
         image_urls, [video_url] if video_url else [], [audio_url] if audio_url else [],
+        audio=audio,
     )
     used_model = body.get("model") or _DEFAULT_MODEL
     task_id, consumption_id = submit_edit_async(api_key, body, _TAG)
@@ -101,6 +159,7 @@ class SynVowWanVideo:
                 "size": (_SIZES, {"default": _DEFAULT_SIZE}),
                 "duration": (_DURATIONS, {"default": str(_DEFAULT_DURATION)}),
                 "resolution": (_RESOLUTIONS, {"default": _DEFAULT_RESOLUTION}),
+                "audio": ("BOOLEAN", {"default": True}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
             "optional": {
@@ -121,7 +180,7 @@ class SynVowWanVideo:
     def IS_CHANGED(cls, **kwargs):
         return is_changed_by_inputs(**kwargs)
 
-    def generate_video(self, prompt, model, size, duration, resolution, seed=0,
+    def generate_video(self, prompt, model, size, duration, resolution, audio=True, seed=0,
                        image_1=None, image_2=None, image_3=None, image_4=None,
                        image_5=None, image_6=None, image_7=None, image_8=None, image_9=None,
                        video_path="", audio_path="", filename="", save_path=""):
@@ -131,7 +190,7 @@ class SynVowWanVideo:
         try:
             path, url, task_id, used_model = _run_once(
                 api_key, prompt, model, resolution, size, duration,
-                tensors, video_path, audio_path, save_path, filename,
+                tensors, video_path, audio_path, save_path, filename, audio=audio,
             )
             info = json.dumps({
                 "status": "SUCCESS", "task_id": task_id,

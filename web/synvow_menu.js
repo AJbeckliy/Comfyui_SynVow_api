@@ -11,6 +11,7 @@ import { showRechargeRecordsDialog } from "./synvow_recharge_records.js";
 import { showConsumptionRecordsDialog } from "./synvow_consumption_records.js";
 import { showProfileDialog, teamHasApply } from "./synvow_profile.js";
 import { showModelPriceDialog } from "./synvow_model_price.js";
+import { showInviteDialog } from "./synvow_invite.js";
 import { checkAnnouncementUnread, showAnnouncementDialog } from "./synvow_announcement.js";
 
 function loadPos() {
@@ -201,6 +202,7 @@ app.registerExtension({
             $el("div.sv-dropdown-item", { textContent: "充值星币", onclick: () => { hideMenus(); getToken() ? showRechargeDialog() : showLoginDialog(); } }),
             $el("div.sv-dropdown-item", { textContent: "充值记录", onclick: () => { hideMenus(); getToken() ? showRechargeRecordsDialog() : showLoginDialog(); } }),
             $el("div.sv-dropdown-item", { textContent: "消费记录", onclick: () => { hideMenus(); getToken() ? showConsumptionRecordsDialog() : showLoginDialog(); } }),
+            $el("div.sv-dropdown-item", { textContent: "邀请有礼", onclick: () => { hideMenus(); getToken() ? showInviteDialog() : showLoginDialog(); } }),
             $el("div.sv-dropdown-item", { textContent: "模型价格", onclick: () => { hideMenus(); getToken() ? showModelPriceDialog() : showLoginDialog(); } }),
             $el("div.sv-divider"),
         ]);

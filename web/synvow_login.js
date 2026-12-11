@@ -13,7 +13,7 @@ const wechatIcon = `<svg viewBox="0 0 1024 1024"><path d="M690.1 377.4c5.9 0 11.
 
 export function showLoginDialog() {
     if (loginDialog) {
-        if (!loginDialog.querySelector(".sv-mode-tabs")) {
+        if (!loginDialog.querySelector(".sv-mode-tabs") || !loginDialog.querySelector("#sv-reg-referral")) {
             loginDialog.remove();
             loginDialog = null;
             loginKind = "phone";
@@ -159,6 +159,11 @@ export function showLoginDialog() {
     regCpwdWrap.querySelector('input').oninput = validateRegForm;
     const regCodeInput = $el("input.sv-input", { type: "text", placeholder: "短信验证码", id: "sv-reg-code" });
     const regCodeBtn = $el("button.sv-code-btn", { id: "sv-reg-code-btn", textContent: "发送验证码", disabled: true, onclick: () => handleGetCode('register') });
+    const regReferralInput = $el("input.sv-input", {
+        type: "text", placeholder: "推广码（选填）", id: "sv-reg-referral", maxlength: 32,
+        onblur: () => { validateReferral(); },
+    });
+    const regReferralErr = $el("div.sv-error-msg", { id: "sv-reg-referral-err" });
     const regPhoneTab = $el("button.sv-mode-tab.active", {
         type: "button", textContent: "手机注册",
         onclick: () => setRegisterKind("phone", regPhoneTab, regEmailTab, regAccountInput, regCodeInput),
@@ -178,6 +183,8 @@ export function showLoginDialog() {
         regCpwdWrap,
         regPwdErr,
         $el("div.sv-row", {}, [regCodeInput, regCodeBtn]),
+        regReferralInput,
+        regReferralErr,
         $el("button.sv-btn", { textContent: "注册并登录", onclick: handleRegister }),
         createWechat(),
         $el("div.sv-footer", {}, ["已有账户？ ", $el("a", { textContent: "立即登录", onclick: () => switchView('login') })])
@@ -395,9 +402,29 @@ async function handleGetCode(type) {
     }
 }
 
+async function validateReferral() {
+    const err = document.getElementById("sv-reg-referral-err");
+    const input = document.getElementById("sv-reg-referral");
+    if (!err || !input) return "";
+    const text = String(input.value || "").trim();
+    let msg = "";
+    if (text) {
+        try {
+            const data = await postJson("/auth/referral/check", { code: text });
+            msg = data?.data?.valid ? "" : "推广码无效";
+        } catch {
+            msg = "推广码无效";
+        }
+    }
+    err.textContent = msg;
+    input.classList.toggle("sv-error", !!msg);
+    return msg;
+}
+
 async function handleRegister() {
     const account = (getVal("sv-reg-account") || "").trim();
     const [pwd, cpwd, code] = ["sv-reg-password", "sv-reg-confirmpwd", "sv-reg-code"].map(getVal);
+    const referralCode = (getVal("sv-reg-referral") || "").trim();
     const isEmail = registerKind === "email";
     if (!account || !pwd || !cpwd || !code) { showToast("请填写完整信息", "error"); return; }
     if (isEmail ? !isValidEmail(account) : !isValidMobile(account)) {
@@ -406,12 +433,17 @@ async function handleRegister() {
     }
     if (pwd.length < 6) { showToast("密码至少6位", "error"); return; }
     if (pwd !== cpwd) { showToast("两次密码不一致", "error"); return; }
+    if (referralCode) {
+        const refErr = await validateReferral();
+        if (refErr) { showToast(refErr, "error"); return; }
+    }
 
     try {
         const data = await postJson("/auth/register", {
             ...authAccountBody(account, registerKind),
             password: pwd,
             code,
+            ...(referralCode ? { referral_code: referralCode } : {}),
         });
 
         if (data.code === 200) {

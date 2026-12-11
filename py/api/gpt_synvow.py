@@ -12,7 +12,6 @@ from .model_display import combo_models, resolve_model
 GPT_API_MODELS = [
     "gpt-5.5-稳定",
     "gpt-5.6-sol-稳定",
-    "gpt-5.4-qy",
     "gpt-5.6-sol-qy",
 ]
 GPT_MODEL_OPTIONS = combo_models(GPT_API_MODELS)

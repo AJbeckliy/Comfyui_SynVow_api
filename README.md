@@ -8,6 +8,16 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 
 ## Changelog
 
+### 2026-12-12
+
+1. `SynVow NanoBanana` (including batch) adds `全能N3-稳定`: generate / upscale.
+2. `SynVow wan-video` models are now `happywan-超惠`, `happywan-Prime-超惠`, `wan3.0-video-稳定`, and `wan3.0-video-企业`.
+3. `SynVow 即梦` (including batch) adds `即梦5.0-flash-企业`.
+4. `SynVow Doubao 语音` adds `seed-audio-1.5`: text-to-audio, multimodal reference, stem split, and video dubbing.
+5. `[荐]视频解析30+` prefers `data.url`. `主页解析` adds latest works, page fetch, and range fetch, and shows only the parameters for the current mode.
+6. Account: recharge records add invoicing; the menu adds an invite reward entry.
+7. Switching model or mode shows only the parameters in use, and the node height shrinks with them. A hidden parameter disconnects its own link.
+
 ### 2026-11-23
 
 1. `SynVow Seedance 2.5` adds `seedance-2-5-flash`, with resolutions `480p` and `720p`. `sd2.5-特惠版` resolutions are `480p`, `720p`, `1080p`, and `4k`.
@@ -266,7 +276,7 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 
 | Node | Model | Description |
 |------|-------|-------------|
-| SynVow NanoBanana | nanobanana | Text-to-image |
+| SynVow NanoBanana | 全能N3 / 全能N2 / 全能Npro | Text-to-image; N3 can upscale, with transparent background, up to 8K |
 | SynVow NanoBanana (T_batch) | nanobanana | Batch text-to-image |
 | SynVow NanoBanana (I_batch) | nanobanana | Batch image-to-image |
 | SynVow NanoBanana (T_I_batch) | nanobanana | Mixed text-to-image + image-to-image batch |
@@ -274,10 +284,10 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 | SynVow MAI-image (T_batch) | MAI-image-2.6 | Prompt-list batch |
 | SynVow MAI-image (I_batch) | MAI-image-2.6 | Prompt × multi-image-group batch |
 | SynVow MAI-image (T_I_batch) | MAI-image-2.6 | Prompt and image-group paired batch |
-| SynVow 即梦 | 即梦5.5 / 即梦5.0-pro / 即梦5.0-flash | Text-to-image / image-to-image |
-| SynVow 即梦 (T_batch) | 即梦5.5 / 即梦5.0-pro / 即梦5.0-flash | Prompt-list batch |
-| SynVow 即梦 (I_batch) | 即梦5.5 / 即梦5.0-pro / 即梦5.0-flash | Prompt × multi-image-group batch |
-| SynVow 即梦 (T_I_batch) | 即梦5.5 / 即梦5.0-pro / 即梦5.0-flash | Paired prompt and image-group batch |
+| SynVow 即梦 | 即梦5.5-稳定 / 即梦5.0-pro-稳定 / 即梦5.0-flash-稳定 / 即梦5.0-flash-企业 | Text-to-image / image-to-image; 5.5 can set background |
+| SynVow 即梦 (T_batch) | same as above | Prompt-list batch |
+| SynVow 即梦 (I_batch) | same as above | Prompt × multi-image-group batch |
+| SynVow 即梦 (T_I_batch) | same as above | Paired prompt and image-group batch |
 | SynVow GK1.5 | grok-image-1.5-稳定 | Text-to-image / image-to-image (up to 1 reference image) |
 | SynVow GK1.5 (T_batch) | grok-image-1.5-稳定 | Prompt-list batch |
 | SynVow GK1.5 (I_batch) | grok-image-1.5-稳定 | Prompt × image-list batch |
@@ -301,7 +311,7 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 
 | Node | Model | Description |
 |------|-------|-------------|
-| SynVow wan-video | wan3.0-video-wd | Text/image/video/audio-reference video; 480P/720P/1080P, duration 2–30 seconds |
+| SynVow wan-video | happywan-超惠 / happywan-Prime-超惠 / wan3.0-video-稳定 / wan3.0-video-企业 | Text/image/video/audio-reference video; 超惠 up to 45 seconds and 4k |
 | SynVow Seedance 2.5 | seedance-2.5 / seedance-2-5-flash / sd2.5-特惠版 | flash: 480p/720p; discount: 480p/720p/1080p/4k, duration 4–30 seconds |
 | SynVow Seedance | seedance-2.0-* | `/image/edit`: text/image/video/audio reference; outputs path/URL/info |
 | SynVow Seedance2.0 视频生成 (720P) | seedance_2_720p | `/image/edit` + `content[]`, fixed 720P; outputs path/URL/info |
@@ -315,15 +325,14 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 | Node | Model | Description |
 |------|-------|-------------|
 | [荐]视频解析30+ | jiexi30+ | Watermark-free download for 30+ platforms; multiple links output as a list, up to 5 every 2 seconds |
-| 主页解析 | dyshow | First homepage URL plus page; `works` is the list of work links |
+| 主页解析 | dyshow | Latest works / page fetch / range fetch; `works` is the list of work links |
 
 ### 💫SynVow_api/api/音频
 
 | Node | Model | Description |
 |------|-------|-------------|
-| SynVow Suno 灵感模式 | suno5.5 | Inspiration-mode music generation (outputs `AUDIO`) |
-| SynVow Suno 自定义模式 | suno5.5 | Custom-mode music generation (title/tags, outputs `AUDIO`) |
-| SynVow Doubao 语音 | doubao-seed-audio-1.0 | Speech synthesis (wav/mp3, up to 3 reference clips) |
+| SynVow Suno 6 | suno6 / suno6-fc / suno6-yc | Generate / cover / extend, inspiration or custom (outputs `AUDIO`) |
+| SynVow Doubao 语音 | seed-audio-1.5 / doubao-seed-audio-1.0 | 1.5: text, multimodal reference, stem split, video dubbing; 1.0 up to 3 reference clips |
 
 ### 💫SynVow_api/api/文本
 

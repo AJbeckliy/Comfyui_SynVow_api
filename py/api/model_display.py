@@ -13,7 +13,7 @@ MODEL_DISPLAY_NAMES = {
     "gemini-4-hydrogen-wd": "GM4-hydrogen-稳定",
     "gemini-4-hydrogen-dj": "GM4-hydrogen-低价",
     "gemini-3.8-flash-dj": "GM3.8-flash-低价",
-    "gemini-3.5-flash-dj": "GM3.5-flash-低价",
+    "gemini-3.5-flash-dj": "GM-3.5-flash-低价",
     # 文本 Qwen
     "qwen3.6-flash-wd": "qwen3.6-flash-稳定",
     "qwen3.6-plus-wd": "qwen3.6-plus-稳定",
@@ -23,9 +23,9 @@ MODEL_DISPLAY_NAMES = {
     # 文本 GPT / PT
     "gpt-5.5-稳定": "PT5.5-稳定",
     "gpt-5.6-sol-稳定": "PT5.6-sol-稳定",
-    "gpt-5.4-qy": "PT5.4-企业",
     "gpt-5.6-sol-qy": "PT5.6-sol-企业",
     # 图像 NanoBanana
+    "nano-banana-3-wd": "全能N3-稳定",
     "nano-banana-2-2605": "全能N2-低价",
     "nanobanana2.1-dj": "全能N2.1-低价",
     "nanobanana2.1-wd": "全能N2.1-稳定",
@@ -74,18 +74,25 @@ MODEL_DISPLAY_NAMES = {
     "grok-1.5-video": "GK视频",
     "omni-1.2-flash": "omni-1.2-flash",
     "muse-video-wd": "muse-video-稳定",
+    "happywan-ch": "happywan-超惠",
+    "happywan-Prime-ch": "happywan-Prime-超惠",
     "wan3.0-video-wd": "wan3.0-video-稳定",
+    "wan3.0-video-qy": "wan3.0-video-企业",
     # 音频
-    "suno5.5": "Suno 5.5",
     "suno6": "Suno 6",
-    "suno6-fc": "Suno 6 翻唱",
-    "suno6-yc": "Suno 6 延长",
+    "suno6-fc": "Suno 6",
+    "suno6-yc": "Suno 6",
     "doubao-seed-audio-1.0": "豆包语音1.0",
-    "seedream-5-5": "即梦5.5",
-    "seedream-5-0-flash": "即梦5.0-flash",
+    "seed-audio-1-5": "seed-audio-1.5",
+    "seedream-5-5": "即梦5.5-稳定",
+    "即梦5.0-pro": "即梦5.0-pro-稳定",
+    "seedream-5-0-flash": "即梦5.0-flash-稳定",
+    "seedream-5-0-flash-qy": "即梦5.0-flash-企业",
 }
 
-_DISPLAY_TO_API = {label: model for model, label in MODEL_DISPLAY_NAMES.items()}
+_DISPLAY_TO_API = {}
+for _model, _label in MODEL_DISPLAY_NAMES.items():
+    _DISPLAY_TO_API.setdefault(_label, _model)
 
 
 def display_name(model):

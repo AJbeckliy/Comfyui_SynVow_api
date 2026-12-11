@@ -7,7 +7,7 @@ import time
 import comfy.utils
 
 from . import synvow_auth
-from .model_display import combo_models, resolve_model
+from .model_display import combo_models, pick_model
 from .media_common import (
     download_image_tensors,
     is_changed_by_inputs as _is_changed,
@@ -19,10 +19,12 @@ from .media_common import (
     upload_image as _upload_image,
 )
 
-_API_MODELS = ["seedream-5-5", "即梦5.0-pro", "seedream-5-0-flash"]
+_JIMENG_55 = "seedream-5-5"
+_JIMENG_QY = "seedream-5-0-flash-qy"
+_API_MODELS = [_JIMENG_55, "即梦5.0-pro", "seedream-5-0-flash", _JIMENG_QY]
 _MODELS = combo_models(_API_MODELS)
-_DEFAULT_MODEL = "seedream-5-5"
-_ASPECT_RATIOS = ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9"]
+_DEFAULT_MODEL = _JIMENG_55
+_ASPECT_RATIOS = ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "2:1", "1:2", "21:9"]
 _RESOLUTIONS = ["1K", "1.5K", "2K"]
 _OUTPUT_FORMATS = ["png", "jpeg"]
 _DEFAULT_RATIO = "1:1"
@@ -33,11 +35,20 @@ _DEFAULT_BACKGROUND = "auto"
 _MAX_IMAGES = 6
 _TAG = "Jimeng"
 _POLL_TIMEOUT = 900
-
-
-def _normalize_model(model):
-    model = resolve_model(model, _DEFAULT_MODEL)
-    return model if model in _API_MODELS else _DEFAULT_MODEL
+_QY_SIZES = {
+    "1K": {
+        "1:1": "1024x1024", "4:3": "1152x864", "3:4": "864x1152", "16:9": "1312x736", "9:16": "736x1312",
+        "3:2": "1248x832", "2:3": "832x1248", "2:1": "1440x720", "1:2": "720x1440", "21:9": "1568x672",
+    },
+    "1.5K": {
+        "1:1": "1536x1536", "4:3": "1792x1344", "3:4": "1344x1792", "16:9": "2048x1152", "9:16": "1152x2048",
+        "3:2": "1872x1248", "2:3": "1248x1872", "2:1": "2176x1088", "1:2": "1088x2176", "21:9": "2352x1008",
+    },
+    "2K": {
+        "1:1": "2048x2048", "4:3": "2304x1728", "3:4": "1728x2304", "16:9": "2560x1440", "9:16": "1440x2560",
+        "3:2": "2496x1664", "2:3": "1664x2496", "2:1": "2880x1440", "1:2": "1440x2880", "21:9": "3024x1296",
+    },
+}
 
 
 def _normalize_resolution(resolution):
@@ -48,22 +59,34 @@ def _normalize_format(fmt):
     return fmt if fmt in _OUTPUT_FORMATS else _DEFAULT_FORMAT
 
 
+def _is_qy(model):
+    return model == _JIMENG_QY
+
+
+def _qy_size(resolution, aspect_ratio):
+    row = _QY_SIZES[_normalize_resolution(resolution)]
+    return row.get(aspect_ratio) or row[_DEFAULT_RATIO]
+
+
 def _build_body(model, prompt, aspect_ratio, resolution, image_urls, output_format, background=None):
-    model = _normalize_model(model)
+    model = pick_model(model, _API_MODELS, _DEFAULT_MODEL)
     ratio = aspect_ratio if aspect_ratio in _ASPECT_RATIOS else _DEFAULT_RATIO
     urls = [u for u in (image_urls or []) if u][:_MAX_IMAGES]
-    bg = (background if background in _BACKGROUNDS else _DEFAULT_BACKGROUND) if model == _API_MODELS[0] else None
+    res = _normalize_resolution(resolution)
+    bg = (background if background in _BACKGROUNDS else _DEFAULT_BACKGROUND) if model == _JIMENG_55 else None
+    qy = _is_qy(model)
     body = {
         "model": model,
         "prompt": prompt or "",
-        "size": ratio,
-        "resolution": _normalize_resolution(resolution),
+        "size": _qy_size(res, ratio) if qy else ratio,
         "output_format": _DEFAULT_FORMAT if bg == "transparent" else _normalize_format(output_format),
     }
+    if not qy:
+        body["resolution"] = res
     if bg:
         body["background"] = bg
     if urls:
-        body["image_urls"] = urls
+        body["image" if qy else "image_urls"] = urls
     return body
 
 

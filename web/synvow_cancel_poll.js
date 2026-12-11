@@ -15,8 +15,6 @@ const SYNVOW_NODE_TYPES = new Set([
     "SynVowMiniMaxTextToVideo",
     "SynVowMiniMaxFirstLastFrame",
     "SynVowMiniMaxReferenceToVideo",
-    "SynVowSunoInspire",
-    "SynVowSunoCustom",
     "SynVowSuno6",
     "SynVowDoubaoAudio",
     "SynVowGptImage2",
@@ -48,6 +46,7 @@ const SYNVOW_NODE_TYPES = new Set([
     "SynVowMidjourneyText",
     "SynVowMidjourneyBlend",
     "SynVowMidjourneyEdit",
+    "SynVowDyHome",
 ]);
 
 function addCancelWidget(node) {
@@ -83,6 +82,16 @@ const N2_ASPECTS = [
 const NPRO_ASPECTS = [
     "auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9",
 ];
+const N_SIZES = ["1K", "2K", "4K"];
+const N3_SIZES = [...N_SIZES, "8K"];
+const WAN_WD_RES = ["480P", "720P", "1080P"];
+const WAN_CH_RES = ["480p", "720p", "1080p", "4k"];
+const DOUBAO_RATES_WAV = ["8000", "16000", "24000", "32000", "40000", "44100", "48000"];
+const DOUBAO_RATES_MP3 = ["8000", "16000", "24000", "32000", "44100", "48000"];
+
+function durationOpts(lo, hi) {
+    return Array.from({ length: hi - lo + 1 }, (_, i) => String(lo + i));
+}
 
 function widget(node, name) {
     return node.widgets?.find(w => w.name === name);
@@ -94,8 +103,15 @@ function setCombo(w, opts, prefer) {
     if (!opts.includes(w.value)) w.value = opts.includes(prefer) ? prefer : opts[0];
 }
 
-function setHidden(obj, hidden) {
-    if (obj) obj.hidden = hidden;
+function setFieldHidden(node, name, hidden) {
+    const w = widget(node, name);
+    if (w) {
+        w.hidden = hidden;
+        if (hidden) w.y = -1e6;
+    }
+    if (!hidden) return;
+    const idx = node.inputs?.findIndex(s => s.name === name || s.widget?.name === name) ?? -1;
+    if (idx >= 0) node.disconnectInput?.(idx);
 }
 
 function bindByWidgets(node, names, apply) {
@@ -112,6 +128,7 @@ function bindByWidgets(node, names, apply) {
         if (computed && node.size) {
             node.setSize?.([Math.max(node.size[0], computed[0]), computed[1]]);
         }
+        node.arrange?.();
         node.setDirtyCanvas?.(true, true);
     };
     node[key] = run;
@@ -141,7 +158,7 @@ function bindWidgetOptions(node) {
             const flash = v === "seedance-2-5-flash";
             setCombo(widget(node, "resolution"), flash ? SEEDANCE_RES_720 : SEEDANCE_RES_4K, "720p");
             setCombo(widget(node, "ratio"), dj ? SEEDANCE_DJ_RATIOS : SEEDANCE_RATIOS, dj ? "16:9" : "adaptive");
-            setHidden(widget(node, "generate_audio"), dj);
+            setFieldHidden(node, "generate_audio", dj);
         });
         return;
     }
@@ -151,16 +168,16 @@ function bindWidgetOptions(node) {
             const res4k = v === "seedance-2.0" || dj;
             setCombo(widget(node, "resolution"), res4k ? SEEDANCE_RES_4K : SEEDANCE_RES_720, "720p");
             setCombo(widget(node, "ratio"), dj ? SEEDANCE_DJ_RATIOS : SEEDANCE_RATIOS, dj ? "16:9" : "adaptive");
-            setHidden(widget(node, "with_audio"), dj);
+            setFieldHidden(node, "with_audio", dj);
         });
         return;
     }
     if (t.startsWith("SynVowJimeng")) {
         bindByWidgets(node, ["model_type", "background"], () => {
             const v = String(widget(node, "model_type")?.value || "");
-            const is55 = v === "seedream-5-5" || v.includes("即梦5.5");
+            const is55 = v.includes("即梦5.5");
             const transparent = widget(node, "background")?.value === "transparent";
-            setHidden(widget(node, "background"), !is55);
+            setFieldHidden(node, "background", !is55);
             setCombo(widget(node, "output_format"), is55 && transparent ? ["png"] : ["png", "jpeg"], "png");
         });
         return;
@@ -183,19 +200,67 @@ function bindWidgetOptions(node) {
             setCombo(widget(node, "resolution"), lock1k ? ["1K"] : GPT_IMAGE_RESOLUTIONS, "1K");
             setCombo(qW, (pt25 || pt26 || pt26qy || pt26ch) && showQuality ? GPT_Q6 : GPT_Q4, pt26 ? "medium" : "auto");
             setCombo(aW, wd || pt26 ? GPT_WD_ASPECTS : GPT_ASPECTS, aW?.value === "auto" ? "auto" : "1:1");
-            setHidden(widget(node, "gpt_style"), !showStyle);
-            setHidden(qW, !showQuality);
-            setHidden(widget(node, "transparent"), !(showStyle && !wd && !pt26 && !pt26qy && !pt26ch));
-            setHidden(widget(node, "resolution"), pt26dj);
+            setFieldHidden(node, "gpt_style", !showStyle);
+            setFieldHidden(node, "quality", !showQuality);
+            setFieldHidden(node, "transparent", !(showStyle && !wd && !pt26 && !pt26qy && !pt26ch));
+            setFieldHidden(node, "resolution", pt26dj);
         });
         return;
     }
     if (t.startsWith("SynVowNanoBanana")) {
-        bindByModel(node, "model_type", v => {
-            const ch = v.includes("全能N2-超惠") || v.includes("flash-image-preview-ch");
+        bindByWidgets(node, ["model_type", "generation_mode"], () => {
+            const v = String(widget(node, "model_type")?.value || "");
+            const n3 = v.includes("全能N3");
+            const upscale = n3 && widget(node, "generation_mode")?.value === "放大";
+            const ch = v.includes("全能N2-超惠");
             const pro = !ch && /pro/i.test(v);
             const opts = ch ? N2_ASPECTS.filter(r => !N2_ULTRA.includes(r)) : pro ? NPRO_ASPECTS : N2_ASPECTS;
             setCombo(widget(node, "aspect_ratio"), opts, "1:1");
+            setCombo(widget(node, "image_size"), n3 ? N3_SIZES : N_SIZES, "2K");
+            setFieldHidden(node, "generation_mode", !n3);
+            setFieldHidden(node, "background", !n3 || upscale);
+            setFieldHidden(node, "aspect_ratio", upscale);
+            setFieldHidden(node, "prompt", upscale);
+        });
+        return;
+    }
+    if (t === "SynVowWanVideo") {
+        bindByModel(node, "model", v => {
+            const ch = v.includes("happywan");
+            const prime = v.includes("Prime");
+            setCombo(widget(node, "resolution"), ch ? WAN_CH_RES : WAN_WD_RES, ch ? "720p" : "720P");
+            setCombo(widget(node, "duration"), durationOpts(prime ? 4 : 2, ch ? 45 : 30), "5");
+            setFieldHidden(node, "audio", ch);
+        });
+        return;
+    }
+    if (t === "SynVowDoubaoAudio") {
+        bindByWidgets(node, ["model", "audio_mode", "format"], () => {
+            const model = String(widget(node, "model")?.value || "");
+            const seed15 = model.includes("seed-audio-1.5");
+            const mode = String(widget(node, "audio_mode")?.value || "");
+            const fmt = String(widget(node, "format")?.value || "wav");
+            const text = mode === "文生音频";
+            const ref = mode === "多模态参考";
+            const separate = mode === "音频分轨";
+            const dubbing = mode === "视频翻配";
+            const showVoice = !seed15 || text || ref;
+            const showTextFields = !seed15 || !dubbing;
+            const audioCap = !seed15 ? 3 : ref ? 6 : separate ? 1 : 0;
+            setFieldHidden(node, "audio_mode", !seed15);
+            setFieldHidden(node, "target_language", !(seed15 && dubbing));
+            setFieldHidden(node, "sample_rate", !showTextFields);
+            setFieldHidden(node, "speech_rate", !showVoice);
+            setFieldHidden(node, "loudness_rate", !showVoice);
+            setFieldHidden(node, "pitch_rate", !showVoice);
+            setFieldHidden(node, "prompt", !showTextFields);
+            setFieldHidden(node, "video_path", !(seed15 && (ref || dubbing)));
+            for (let i = 1; i <= 6; i++) setFieldHidden(node, `audio_path_${i}`, i > audioCap);
+            setCombo(
+                widget(node, "sample_rate"),
+                seed15 || fmt === "mp3" ? DOUBAO_RATES_MP3 : DOUBAO_RATES_WAV,
+                seed15 ? "44100" : "24000",
+            );
         });
         return;
     }
@@ -205,19 +270,30 @@ function bindWidgetOptions(node) {
             const custom = String(widget(node, "mode")?.value || "") === "自定义";
             const extend = kind === "延长";
             const inst = !!widget(node, "instrumental")?.value;
-            setHidden(widget(node, "continue_at"), !extend);
-            setHidden(widget(node, "instrumental"), extend);
-            setHidden(widget(node, "vocal_gender"), !(extend || !inst));
+            setFieldHidden(node, "continue_at", !extend);
+            setFieldHidden(node, "instrumental", extend);
+            setFieldHidden(node, "vocal_gender", !(extend || !inst));
             for (const name of ["duration", "title", "tags", "negative_tags"]) {
-                setHidden(widget(node, name), !custom);
+                setFieldHidden(node, name, !custom);
             }
-            setHidden(node.inputs?.find(s => s.name === "audio_path"), !(kind === "翻唱" || extend));
+            setFieldHidden(node, "audio_path", !(kind === "翻唱" || extend));
+        });
+        return;
+    }
+    if (t === "SynVowDyHome") {
+        bindByWidgets(node, ["mode"], () => {
+            const mode = String(widget(node, "mode")?.value || "");
+            setFieldHidden(node, "count", mode !== "最新作品");
+            setFieldHidden(node, "page", mode !== "页码获取");
+            setFieldHidden(node, "page_size", mode !== "页码获取");
+            setFieldHidden(node, "start", mode !== "区间获取");
+            setFieldHidden(node, "end", mode !== "区间获取");
         });
     }
 }
 
 function enhanceNode(node) {
-    addCancelWidget(node);
+    if (node.type !== "SynVowDyHome") addCancelWidget(node);
     bindWidgetOptions(node);
 }
 

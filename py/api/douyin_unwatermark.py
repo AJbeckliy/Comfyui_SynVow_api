@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-"""SynVow 视频解析 30+：请求 jiexi30+，从 data.video_url 取视频。"""
+"""SynVow 视频解析 30+ / 主页解析 dyshow。"""
 import glob
+import json
 import os
 import re
 import threading
@@ -17,10 +18,26 @@ _MODEL = "jiexi30+"
 _MAX_IN_WINDOW = 5
 _WINDOW_SEC = 2
 _PLACEHOLDER = "请输入视频链接(支持DY、SPH电脑/手机端、BZ、KS、XHS、PPX、某梦APP、某宝APP、WB、PDD、JRTT、HS、XG、WS、QS、MP等30+平台)"
+_HOME_MODES = ["最新作品", "页码获取", "区间获取"]
 
 
 def _collect_urls(text):
     return [re.sub(r"[)\]}>，。、]+$", "", u) for u in re.findall(r"https?://\S+", text or "", re.I)]
+
+
+def _api_ok(code):
+    if code is None or code in (0, 200, "0", "200"):
+        return True
+    return isinstance(code, str) and code.strip().lower() == "success"
+
+
+def _as_object(value):
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except Exception:
+            return None
+    return value if isinstance(value, dict) else None
 
 
 class _RateGate:
@@ -54,8 +71,11 @@ def _submit(api_key, url):
     if res.status_code != 200:
         msg = data.get("message") or data.get("msg") or res.text[:200]
         raise Exception(f"HTTP {res.status_code}: {msg}")
+    if not _api_ok(data.get("code")):
+        msg = data.get("message") or data.get("msg") or str(data)[:200]
+        raise Exception(msg)
     payload = data.get("data") if isinstance(data.get("data"), dict) else {}
-    video_url = str(payload.get("video_url") or "").strip()
+    video_url = str(payload.get("url") or payload.get("video_url") or "").strip()
     if not video_url:
         raise Exception(f"响应中无视频 URL: {str(data)[:200]}")
     return video_url
@@ -77,6 +97,52 @@ def _first(value, default=""):
     if isinstance(value, list):
         return value[0] if value else default
     return default if value is None else value
+
+
+def _clamp_int(raw, lo, hi, default):
+    try:
+        n = int(float(raw))
+    except (TypeError, ValueError):
+        n = default
+    return max(lo, min(hi, n))
+
+
+def _dy_home_body(url, mode, count, page, page_size, start, end):
+    if mode == "页码获取":
+        return {"model": "dyshow", "url": url, "page": page, "page_size": page_size}
+    if mode == "区间获取":
+        return {"model": "dyshow", "url": url, "start": start, "end": end}
+    return {"model": "dyshow", "url": url, "count": count}
+
+
+def _read_home_items(json_data):
+    root_in = json_data if isinstance(json_data, dict) else {}
+    data_obj = root_in.get("data")
+    wrapped = _as_object(data_obj.get("sourceData") if isinstance(data_obj, dict) else None)
+    if wrapped is None:
+        wrapped = _as_object(root_in.get("sourceData"))
+    root = wrapped if isinstance(wrapped, dict) else root_in
+    if not isinstance(root, dict):
+        raise Exception("dyshow: 返回无效")
+    if not _api_ok(root.get("code")) and not _api_ok(root_in.get("code")):
+        raise Exception(root.get("msg") or root.get("message") or root_in.get("message") or root_in.get("msg") or "dyshow 失败")
+    data = root.get("data")
+    if data is None:
+        data = root_in.get("data")
+    if isinstance(data, list):
+        list_items = data
+    elif isinstance(data, dict) and isinstance(data.get("items"), list):
+        list_items = data["items"]
+    else:
+        list_items = []
+    links = [
+        str(item.get("share_url") or "").strip()
+        for item in list_items
+        if isinstance(item, dict) and str(item.get("share_url") or "").strip()
+    ]
+    if not links:
+        raise Exception("dyshow: 没有作品数据")
+    return links
 
 
 class SynVowVideoParse30:
@@ -165,23 +231,36 @@ class SynVowDyHome:
                     "default": "",
                     "placeholder": "请输入个人主页链接(只支持dy)",
                 }),
+                "mode": (_HOME_MODES, {"default": "最新作品"}),
+                "count": ("INT", {"default": 18, "min": 1, "max": 20}),
                 "page": ("INT", {"default": 1, "min": 1, "max": 20}),
+                "page_size": ("INT", {"default": 10, "min": 1, "max": 20}),
+                "start": ("INT", {"default": 1, "min": 1, "max": 160}),
+                "end": ("INT", {"default": 20, "min": 1, "max": 180}),
             }
         }
 
-    def parse(self, url_text, page=1):
+    def parse(self, url_text, mode="最新作品", count=18, page=1, page_size=10, start=1, end=20):
         urls = _collect_urls(url_text)
         if not urls:
             raise ValueError("需要填写主页链接")
+        count = _clamp_int(count, 1, 20, 18)
+        page = _clamp_int(page, 1, 10**9, 1)
+        page_size = _clamp_int(page_size, 1, 20, 10)
+        start = _clamp_int(start, 1, 160, 1)
+        end = _clamp_int(end, 1, 180, min(20, 180))
+        if end < start:
+            end = start
+        if end - start + 1 > 20:
+            end = min(180, start + 19)
+        if mode not in _HOME_MODES:
+            mode = "最新作品"
         api_key = synvow_auth.read_api_key()
-        try:
-            page = max(1, min(20, int(page)))
-        except (TypeError, ValueError):
-            page = 1
+        body = _dy_home_body(urls[0], mode, count, page, page_size, start, end)
         res = requests.post(
             _SUBMIT_URL,
             headers=synvow_auth.make_api_headers(api_key),
-            json={"model": "dyshow", "url": urls[0], "page": page},
+            json=body,
             timeout=120,
             verify=False,
         )
@@ -189,20 +268,12 @@ class SynVowDyHome:
             data = res.json()
         except Exception:
             data = {}
-        if res.status_code != 200 or (data.get("code") not in (None, 200)):
+        if res.status_code != 200:
             msg = data.get("message") or data.get("msg") or res.text[:200]
             raise Exception(f"dyshow: {msg}")
-        payload = data.get("data") if isinstance(data.get("data"), dict) else {}
-        items = payload.get("items") if isinstance(payload.get("items"), list) else []
-        links = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            link = str(item.get("share_url") or "").strip()
-            if link:
-                links.append(link)
+        links = _read_home_items(data)
         synvow_auth.refresh_balance()
-        return (links, f"已完成 dyshow 第{page}页 x{len(links)}")
+        return (links, f"已完成 dyshow {mode} x{len(links)}")
 
 
 NODE_CLASS_MAPPINGS = {

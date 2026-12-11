@@ -303,7 +303,7 @@ class SynVowSuno6:
 
             poll_edit_task(
                 api_key, task_id, used_model, _TAG,
-                consumption_id=consumption_id, timeout=1800,
+                consumption_id=consumption_id,
                 check_success=lambda inner: _poll_flag(inner, _SUCCESS),
                 check_failed=lambda inner: _poll_flag(inner, _FAILURE),
                 pick_url=pick,

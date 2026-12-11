@@ -101,11 +101,13 @@ export function getToken() {
 }
 
 export function injectStyle(id, css) {
-    if (document.getElementById(id)) return;
-    const s = document.createElement("style");
-    s.id = id;
+    let s = document.getElementById(id);
+    if (!s) {
+        s = document.createElement("style");
+        s.id = id;
+        document.head.appendChild(s);
+    }
     s.textContent = css;
-    document.head.appendChild(s);
 }
 
 /** 带 JWT 的 GET 请求，返回解析后的 JSON。 */
@@ -127,6 +129,12 @@ export function fmtTime(value) {
     return new Date(value).toLocaleString("zh-CN");
 }
 
+export function escapeHtml(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+}
+
 /** 生成统一的分页 CSS（上一页/下一页按钮 + 页码信息），仅 class 前缀不同。 */
 export function paginationCss(prefix) {
     return `
@@ -138,15 +146,23 @@ export function paginationCss(prefix) {
     `;
 }
 
-export async function postJson(path, body, token) {
+async function sendJson(method, path, body, token) {
     const headers = { "Content-Type": "application/json" };
     if (token) headers["Authorization"] = `Bearer ${token}`;
     const res = await fetch(`${API_BASE}${path}`, {
-        method: "POST",
+        method,
         headers,
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
     });
     return res.json();
+}
+
+export function postJson(path, body, token) {
+    return sendJson("POST", path, body, token);
+}
+
+export function putJson(path, body, token) {
+    return sendJson("PUT", path, body, token);
 }
 
 function splitFilePath(path) {

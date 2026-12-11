@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""SynVow Doubao 语音合成 1.0"""
+"""SynVow Doubao 语音合成 1.0 / seed-audio-1.5"""
 import json
 import os
 
@@ -7,33 +7,54 @@ import torch
 from comfy_extras.nodes_audio import load as load_audio_file
 
 from . import synvow_auth
-from .model_display import combo_models, resolve_model
+from .model_display import combo_models, pick_model
 from .media_common import (
     download_audio,
-    extract_result_url,
     is_changed_by_inputs,
     poll_edit_task,
     submit_edit_async,
     upload_media_file,
 )
 
-_MODEL = "doubao-seed-audio-1.0"
-_MODELS = combo_models([_MODEL])
+_MODEL_10 = "doubao-seed-audio-1.0"
+_MODEL_15 = "seed-audio-1-5"
+_API_MODELS = [_MODEL_15, _MODEL_10]
+_MODELS = combo_models(_API_MODELS)
 _FORMATS = ["wav", "mp3"]
 _SAMPLE_RATES_WAV = [8000, 16000, 24000, 32000, 40000, 44100, 48000]
 _SAMPLE_RATES_MP3 = [8000, 16000, 24000, 32000, 44100, 48000]
 _SAMPLE_RATE_CHOICES = [str(n) for n in _SAMPLE_RATES_WAV]
+_MODES = ["文生音频", "多模态参考", "音频分轨", "视频翻配"]
+_MODE_TO_SV = {
+    "文生音频": "text",
+    "多模态参考": "reference",
+    "音频分轨": "separate",
+    "视频翻配": "dubbing",
+}
+_DUB_LANGS = [
+    "zh", "en", "ja", "ko", "de", "fr", "pt-BR", "th", "id", "vi",
+    "ms", "fil", "it", "ru", "nl", "pl", "tr", "sv", "es-ES", "es-MX",
+    "ar", "pt-PT", "fi", "da", "no", "cs", "hu", "el", "ro", "hi",
+]
 _TAG = "DoubaoAudio"
-_MAX_REFS = 3
 
 
-def _clamp_sample_rate(fmt, rate):
-    allowed = _SAMPLE_RATES_MP3 if fmt == "mp3" else _SAMPLE_RATES_WAV
+def _is_15(model):
+    return model == _MODEL_15
+
+
+def _sv_mode(raw):
+    return _MODE_TO_SV.get(raw, "text")
+
+
+def _clamp_sample_rate(model, fmt, rate):
+    allowed = _SAMPLE_RATES_MP3 if (_is_15(model) or fmt == "mp3") else _SAMPLE_RATES_WAV
+    fallback = 44100 if _is_15(model) else 24000
     try:
         n = int(float(rate))
     except (TypeError, ValueError):
-        n = 24000
-    return n if n in allowed else 24000
+        n = fallback
+    return n if n in allowed else fallback
 
 
 def _clamp_int(raw, lo, hi, default=0):
@@ -55,79 +76,115 @@ def _load_audio(path):
     return {"waveform": waveform.unsqueeze(0), "sample_rate": int(sample_rate)}
 
 
-def _build_body(model, prompt, fmt, sample_rate, speech_rate, loudness_rate, pitch_rate, audio_urls):
+def _seed15_limits(mode):
+    if mode == "reference":
+        return 6, 1
+    if mode == "separate":
+        return 1, 0
+    if mode == "dubbing":
+        return 0, 1
+    return 0, 0
+
+
+def _seed15_content(mode, text, audio_urls, video_urls):
+    content = []
+    if mode != "dubbing" and text:
+        content.append({"type": "text", "text": text})
+    audio_cap, video_cap = _seed15_limits(mode)
+    videos = (video_urls or [])[:video_cap]
+    audios = (audio_urls or [])[:audio_cap]
+    video_role = "dubbing_video" if mode == "dubbing" else "reference_video"
+    audio_role = "separate_audio" if mode == "separate" else "reference_audio"
+    if mode in ("reference", "dubbing"):
+        for url in videos:
+            content.append({"type": "video_url", "video_url": {"url": url}, "role": video_role})
+    if mode in ("reference", "separate"):
+        for url in audios:
+            content.append({"type": "audio_url", "audio_url": {"url": url}, "role": audio_role})
+    return content
+
+
+def _build_body(model, prompt, fmt, sample_rate, speech_rate, loudness_rate, pitch_rate,
+                audio_urls, video_urls=None, audio_mode="文生音频", target_language="zh"):
     fmt = "mp3" if fmt == "mp3" else "wav"
     text = (prompt or "").strip()
+    if not _is_15(model):
+        body = {
+            "model": model,
+            "text_prompt": text or None,
+            "format": fmt,
+            "sample_rate": _clamp_sample_rate(model, fmt, sample_rate),
+            "speech_rate": _clamp_int(speech_rate, -50, 100),
+            "loudness_rate": _clamp_int(loudness_rate, -50, 100),
+            "pitch_rate": _clamp_int(pitch_rate, -12, 12),
+        }
+        if audio_urls:
+            body["audio_url"] = audio_urls
+        return body
+
+    mode = _sv_mode(audio_mode)
     body = {
-        "model": resolve_model(model, _MODEL),
-        "text_prompt": text or None,
-        "format": fmt,
-        "sample_rate": _clamp_sample_rate(fmt, sample_rate),
-        "speech_rate": _clamp_int(speech_rate, -50, 100),
-        "loudness_rate": _clamp_int(loudness_rate, -50, 100),
-        "pitch_rate": _clamp_int(pitch_rate, -12, 12),
+        "model": model,
+        "content": _seed15_content(mode, text, audio_urls or [], video_urls or []),
+        "output_format": fmt,
+        "sv_style": mode,
     }
-    if audio_urls:
-        body["audio_url"] = audio_urls
+    if mode in ("text", "reference"):
+        body["audio_config"] = {
+            "sample_rate": _clamp_sample_rate(model, fmt, sample_rate),
+            "speech_rate": _clamp_int(speech_rate, -50, 100),
+            "loudness_rate": _clamp_int(loudness_rate, -50, 100),
+            "pitch_rate": _clamp_int(pitch_rate, -12, 12),
+        }
+    if mode == "dubbing":
+        lang = target_language if target_language in _DUB_LANGS else "zh"
+        body["dubbing_config"] = {"target_language": lang}
     return body
 
 
-def _pick_audio_url(inner, data):
-    for src in (inner, data):
-        if not isinstance(src, dict):
-            continue
-        url = (
-            extract_result_url(src)
-            or src.get("cld2AudioUrl")
-            or src.get("audio_url")
-            or src.get("audioUrl")
-        )
-        if isinstance(url, list):
-            url = next((u for u in url if isinstance(u, str) and u.startswith("http")), "")
-        if isinstance(url, str) and url.startswith("http"):
-            return url
-        nested = src.get("data") if isinstance(src.get("data"), dict) else {}
-        for item in (nested, nested.get("data") if isinstance(nested.get("data"), dict) else {}):
-            if not isinstance(item, dict):
-                continue
-            u = item.get("cld2AudioUrl") or item.get("audio_url") or item.get("audioUrl")
-            if isinstance(u, list):
-                u = next((x for x in u if isinstance(x, str) and x.startswith("http")), "")
-            if isinstance(u, str) and u.startswith("http"):
-                return u
-            items = item.get("items")
-            if isinstance(items, list):
-                for it in items:
-                    if not isinstance(it, dict):
-                        continue
-                    u = it.get("cld2AudioUrl") or it.get("audio_url") or it.get("audioUrl")
-                    if isinstance(u, str) and u.startswith("http"):
-                        return u
-    return ""
+def _validate_15(mode, text, audio_paths, video_paths):
+    if mode == "text":
+        if not text:
+            raise ValueError("seed-audio-1.5 文生音频请输入提示词")
+    elif mode == "reference":
+        if not audio_paths and not video_paths:
+            raise ValueError("seed-audio-1.5 多模态参考至少要有音频或视频之一")
+    elif mode == "separate":
+        if not audio_paths:
+            raise ValueError("seed-audio-1.5 音频分轨需要 1 条音频")
+    elif mode == "dubbing":
+        if not video_paths:
+            raise ValueError("seed-audio-1.5 视频翻配需要 1 条视频")
 
 
 class SynVowDoubaoAudio:
     FUNCTION = "generate_audio"
     CATEGORY = "💫SynVow_api/api/音频"
-    DESCRIPTION = "SynVow Doubao 语音合成 1.0"
+    DESCRIPTION = "SynVow Doubao 语音 / seed-audio-1.5"
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {
                 "model": (_MODELS, {"default": _MODELS[0]}),
+                "audio_mode": (_MODES, {"default": "文生音频"}),
                 "prompt": ("STRING", {"multiline": True, "default": ""}),
                 "format": (_FORMATS, {"default": "wav"}),
-                "sample_rate": (_SAMPLE_RATE_CHOICES, {"default": "24000"}),
+                "sample_rate": (_SAMPLE_RATE_CHOICES, {"default": "44100"}),
                 "speech_rate": ("INT", {"default": 0, "min": -50, "max": 100}),
                 "loudness_rate": ("INT", {"default": 0, "min": -50, "max": 100}),
                 "pitch_rate": ("INT", {"default": 0, "min": -12, "max": 12}),
+                "target_language": (_DUB_LANGS, {"default": "zh"}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
             "optional": {
                 "audio_path_1": ("STRING", {"multiline": False, "default": ""}),
                 "audio_path_2": ("STRING", {"multiline": False, "default": ""}),
                 "audio_path_3": ("STRING", {"multiline": False, "default": ""}),
+                "audio_path_4": ("STRING", {"multiline": False, "default": ""}),
+                "audio_path_5": ("STRING", {"multiline": False, "default": ""}),
+                "audio_path_6": ("STRING", {"multiline": False, "default": ""}),
+                "video_path": ("STRING", {"multiline": False, "default": "", "placeholder": "参考/翻配视频路径或 URL"}),
                 "filename": ("STRING", {"multiline": False, "default": ""}),
                 "save_path": ("STRING", {"multiline": False, "default": ""}),
             },
@@ -137,26 +194,48 @@ class SynVowDoubaoAudio:
     RETURN_NAMES = ("audio", "audio_path", "audio_url", "task_info")
     IS_CHANGED = staticmethod(is_changed_by_inputs)
 
-    def generate_audio(self, model, prompt, format, sample_rate, speech_rate, loudness_rate,
-                       pitch_rate, seed=0, audio_path_1="", audio_path_2="", audio_path_3="",
-                       filename="", save_path=""):
+    def generate_audio(self, model, audio_mode, prompt, format, sample_rate, speech_rate, loudness_rate,
+                       pitch_rate, target_language="zh", seed=0,
+                       audio_path_1="", audio_path_2="", audio_path_3="",
+                       audio_path_4="", audio_path_5="", audio_path_6="",
+                       video_path="", filename="", save_path=""):
         del seed
         api_key = synvow_auth.read_api_key()
         try:
-            refs = [p for p in (audio_path_1, audio_path_2, audio_path_3) if (p or "").strip()][:_MAX_REFS]
-            if not (prompt or "").strip() and not refs:
-                raise ValueError("Doubao语音：请输入提示词，或接入参考音频（最多 3 段）")
-            audio_urls = [upload_media_file(api_key, p, "audio") for p in refs]
+            model = pick_model(model, _API_MODELS, _MODEL_15)
+            mode = _sv_mode(audio_mode)
+            audio_paths = [
+                p for p in (
+                    audio_path_1, audio_path_2, audio_path_3,
+                    audio_path_4, audio_path_5, audio_path_6,
+                ) if (p or "").strip()
+            ]
+            video_paths = [video_path] if (video_path or "").strip() else []
+            if _is_15(model):
+                audio_cap, video_cap = _seed15_limits(mode)
+                audio_paths = audio_paths[:audio_cap]
+                video_paths = video_paths[:video_cap]
+                _validate_15(mode, (prompt or "").strip(), audio_paths, video_paths)
+            else:
+                audio_paths = audio_paths[:3]
+                video_paths = []
+                if not (prompt or "").strip() and not audio_paths:
+                    raise ValueError("Doubao语音：请输入提示词，或接入参考音频（最多 3 段）")
+
+            audio_urls = [upload_media_file(api_key, p, "audio") for p in audio_paths]
+            video_urls = [upload_media_file(api_key, p, "video") for p in video_paths]
             body = _build_body(
-                model, prompt, format, sample_rate, speech_rate, loudness_rate, pitch_rate, audio_urls,
+                model, prompt, format, sample_rate, speech_rate, loudness_rate, pitch_rate,
+                audio_urls, video_urls=video_urls, audio_mode=audio_mode, target_language=target_language,
             )
             used_model = body["model"]
             task_id, consumption_id = submit_edit_async(api_key, body, _TAG)
             url = poll_edit_task(
                 api_key, task_id, used_model, _TAG,
-                consumption_id=consumption_id, timeout=1800, pick_url=_pick_audio_url,
+                consumption_id=consumption_id,
             )
-            ext = ".mp3" if body["format"] == "mp3" else ".wav"
+            out_fmt = body.get("output_format") or body.get("format") or "wav"
+            ext = ".mp3" if out_fmt == "mp3" else ".wav"
             fname = filename or ""
             if fname and not fname.lower().endswith((".mp3", ".wav")):
                 fname += ext
@@ -170,6 +249,7 @@ class SynVowDoubaoAudio:
                 "model": used_model,
                 "audio_url": url,
                 "audio_path": path,
+                "sv_style": body.get("sv_style"),
             }, ensure_ascii=False)
             return (audio, path, url, info)
         finally:

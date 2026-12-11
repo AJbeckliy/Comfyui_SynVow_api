@@ -75,8 +75,17 @@ _JWT_ROUTES = [
     ("POST", "/sv_api/account/team/invite",         "/account/team/invite",         True),
     ("GET",  "/sv_api/account/info",                "/account/info",                False),
     ("GET",  "/sv_api/account/summary",             "/account/summary",             False),
+    ("GET",  "/sv_api/account/invoice-profile",     "/account/invoice-profile",     False),
+    ("PUT",  "/sv_api/account/invoice-profile",     "/account/invoice-profile",     True),
+    ("GET",  "/sv_api/account/invoice-eligible",    "/account/invoice-eligible",    False),
+    ("POST", "/sv_api/account/invoices",            "/account/invoices",            True),
     ("GET",  "/sv_api/user/info",                   "/user/info",                   False),
     ("GET",  "/sv_api/user/with-account",           "/user/with-account",           False),
+    ("GET",  "/sv_api/user/referral/summary",       "/user/referral/summary",       False),
+    ("POST", "/sv_api/user/referral/account",       "/user/referral/account",       True),
+    ("POST", "/sv_api/user/referral/withdraw",      "/user/referral/withdraw",      True),
+    ("POST", "/sv_api/user/referral/convert",       "/user/referral/convert",       True),
+    ("POST", "/sv_api/auth/referral/check",         "/auth/referral/check",         True),
     ("GET",  "/sv_api/api-key",                     "/api-key",                     False),
     ("GET",  "/sv_api/models",                      "/models",                      False),
     ("GET",  "/sv_api/models/public-list",          "/models/public-list",          False),
@@ -160,37 +169,59 @@ async def _sv_team_act(request):
     return await _proxy("POST", f"/account/team/{team_id}/{action}", request, with_body=True)
 
 
-@server.PromptServer.instance.routes.get("/sv_api/account/recharge-records")
-async def _sv_recharge_records(request):
-    """GET 带分页 query 参数"""
+async def _sv_paged_get(request, remote_path, page_key="page", size_key="page_size", default_size="20", extra_query=None):
     try:
         token = request.headers.get("Authorization", "").replace("Bearer ", "")
-        page = request.query.get("page", "1")
-        per_page = request.query.get("per_page", "10")
-        url = f"{API_BASE}/account/recharge-records?page={page}&per_page={per_page}"
+        page = request.query.get(page_key, "1")
+        size = request.query.get(size_key, default_size)
+        url = f"{API_BASE}{remote_path}?{page_key}={page}&{size_key}={size}"
+        for key in (extra_query or ()):
+            val = request.query.get(key, "")
+            if val:
+                url += f"&{key}={val}"
         async with aiohttp.ClientSession() as sess:
             async with sess.get(url, headers={"Authorization": f"Bearer {token}"}) as resp:
                 return web.json_response(await resp.json())
     except Exception as e:
         return web.json_response({"code": 500, "message": str(e)})
+
+
+@server.PromptServer.instance.routes.get("/sv_api/account/recharge-records")
+async def _sv_recharge_records(request):
+    return await _sv_paged_get(request, "/account/recharge-records", size_key="per_page", default_size="10")
 
 
 @server.PromptServer.instance.routes.get("/sv_api/account/consumption-records")
 async def _sv_consumption_records(request):
-    """GET 带分页 query 参数"""
-    try:
-        token = request.headers.get("Authorization", "").replace("Bearer ", "")
-        page = request.query.get("page", "1")
-        page_size = request.query.get("page_size", "20")
-        member_id = request.query.get("member_id", "")
-        url = f"{API_BASE}/account/consumption-records?page={page}&page_size={page_size}"
-        if member_id:
-            url += f"&member_id={member_id}"
-        async with aiohttp.ClientSession() as sess:
-            async with sess.get(url, headers={"Authorization": f"Bearer {token}"}) as resp:
-                return web.json_response(await resp.json())
-    except Exception as e:
-        return web.json_response({"code": 500, "message": str(e)})
+    return await _sv_paged_get(
+        request, "/account/consumption-records", default_size="20", extra_query=("member_id",),
+    )
+
+
+@server.PromptServer.instance.routes.get("/sv_api/account/invoices")
+async def _sv_invoices(request):
+    return await _sv_paged_get(request, "/account/invoices", default_size="10")
+
+
+@server.PromptServer.instance.routes.post("/sv_api/account/invoices/{invoice_id}/cancel")
+async def _sv_invoice_cancel(request):
+    invoice_id = request.match_info["invoice_id"]
+    return await _proxy("POST", f"/account/invoices/{invoice_id}/cancel", request, with_body=True)
+
+
+@server.PromptServer.instance.routes.get("/sv_api/user/referral/invites")
+async def _sv_referral_invites(request):
+    return await _sv_paged_get(request, "/user/referral/invites", default_size="10")
+
+
+@server.PromptServer.instance.routes.get("/sv_api/user/referral/earnings")
+async def _sv_referral_earnings(request):
+    return await _sv_paged_get(request, "/user/referral/earnings", default_size="10")
+
+
+@server.PromptServer.instance.routes.get("/sv_api/user/referral/applies")
+async def _sv_referral_applies(request):
+    return await _sv_paged_get(request, "/user/referral/applies", default_size="10")
 
 
 def _get_auth_file_path():

@@ -29,12 +29,20 @@ function recordModelLabel(item) {
     return [item?.model_name, item?.custom_name].filter(Boolean).join(" ");
 }
 
-/** 按 model_name / custom_name 推断资源类型 */
+/** 按 model_name / custom_name 推断资源类型（仅作兜底；打开时优先后缀 / mime） */
 function consumptionResourceKind(modelName) {
     const m = (modelName ?? "").toLowerCase();
-    if (/suno|doubao-seed-audio/.test(m)) return "audio";
-    if (/seedance|sd2|minimax|grok|omni[-_]?flash|veo|youtube|bilibili|douyin|视频号|海螺/.test(m)) return "video";
+    if (/suno|doubao-seed-audio|seed-audio/.test(m)) return "audio";
+    if (/seedance|sd2|minimax|grok|omni[-_]?flash|veo|wan|happywan|muse-video|youtube|bilibili|douyin|jiexi|视频号|海螺/.test(m)) return "video";
     return "image";
+}
+
+function mediaKindFromMime(mime) {
+    const m = String(mime || "").toLowerCase();
+    if (m.startsWith("image/")) return "image";
+    if (m.startsWith("video/")) return "video";
+    if (m.startsWith("audio/")) return "audio";
+    return null;
 }
 
 /** 图像类：图像字段优先，避免误取 videos */
@@ -101,7 +109,11 @@ function extractVideoUrls(d) {
         pushHttpUrls(preferred, data.result_file);
         const urlValues = [];
         pushHttpUrls(urlValues, data.url);
-        for (const url of urlValues) (VIDEO_URL_HINT.test(url) ? preferred : fallback).push(url);
+        for (const url of urlValues) {
+            const mimeKind = mediaKindFromMime(data.mime_type || data.mimeType);
+            if (VIDEO_URL_HINT.test(url) || mimeKind === "video") preferred.push(url);
+            else fallback.push(url);
+        }
         for (const key of ["data", "result", "results", "output", "sourceData", "task_result", "videos"]) {
             if (data[key] != null) walk(data[key]);
         }
@@ -120,7 +132,13 @@ function extractAudioUrls(d) {
         if (typeof data !== "object") return;
         pushHttpUrls(out, data.audio_url);
         pushHttpUrls(out, data.cld2AudioUrl);
-        for (const key of ["data", "result", "results", "output", "sourceData", "task_result", "audios", "items", "music"]) {
+        if (Array.isArray(data.audios)) {
+            for (const item of data.audios) {
+                if (typeof item === "string") pushHttpUrls(out, item);
+                else if (item && typeof item === "object") pushHttpUrls(out, item.url);
+            }
+        }
+        for (const key of ["data", "result", "results", "output", "sourceData", "task_result", "items", "music"]) {
             if (data[key] != null) walk(data[key]);
         }
     };
@@ -290,9 +308,7 @@ export function showConsumptionRecordsDialog() {
 
     contentDiv.addEventListener("scroll", hideUsagePop);
 
-    recordsDialog = $el("div.sv-cr-overlay", {
-        onclick: (e) => { if (e.target === recordsDialog) hideConsumptionDialog(); }
-    }, [
+    recordsDialog = $el("div.sv-cr-overlay", {}, [
         $el("div.sv-cr-dialog", { onclick: hideUsagePop }, [
             $el("button.sv-cr-close", { textContent: "×", onclick: hideConsumptionDialog }),
             $el("div.sv-cr-title", { innerHTML: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> 消费记录` }),
@@ -317,19 +333,17 @@ export function showConsumptionRecordsDialog() {
     function openPreview(urls, kind = "image", idx = 0) {
         if (previewEl) previewEl.remove();
         previewUrls = urls; previewIdx = idx; previewKind = kind || "image";
-        previewEl = $el("div.sv-cr-preview-overlay", {
-            onclick: (e) => { if (e.target === previewEl) closePreview(); }
-        });
+        previewEl = $el("div.sv-cr-preview-overlay", {});
         renderPreview();
         document.body.appendChild(previewEl);
     }
     function closePreview() { if (previewEl) { previewEl.remove(); previewEl = null; } }
-    function mediaKindFromUrl(url) {
-        const ext = (url.split("?")[0].split(".").pop() || "").toLowerCase();
+    function mediaKindFromUrl(url, mime) {
+        const ext = (String(url || "").split("?")[0].split(".").pop() || "").toLowerCase();
         if (["png","jpg","jpeg","webp","gif","bmp","svg","avif"].includes(ext)) return "image";
-        if (["mp4","webm","mov","avi","mkv","m4v"].includes(ext)) return "video";
+        if (["mp4","webm","mov","avi","mkv","m4v","m3u8"].includes(ext)) return "video";
         if (["mp3","wav","ogg","flac","aac","m4a","opus"].includes(ext)) return "audio";
-        return null;
+        return mediaKindFromMime(mime);
     }
     function renderPreview() {
         if (!previewEl) return;

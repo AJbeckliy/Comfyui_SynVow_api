@@ -8,6 +8,16 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 
 ## 更新日志
 
+### 2026-12-12
+
+1、`SynVow NanoBanana`（含批量）新增 `全能N3-稳定`：生成 / 放大。  
+2、`SynVow wan-video` 模型改为 `happywan-超惠`、`happywan-Prime-超惠`、`wan3.0-video-稳定`、`wan3.0-video-企业`。  
+3、`SynVow 即梦`（含批量）新增 `即梦5.0-flash-企业`。  
+4、`SynVow Doubao 语音` 新增 `seed-audio-1.5`：文生音频、多模态参考、音频分轨、视频翻配。  
+5、`[荐]视频解析30+` 优先取 `data.url`。`主页解析` 增加最新作品、页码获取、区间获取，按模式显示对应参数。  
+6、账号：充值记录增加开票；菜单增加邀请有礼。  
+7、切模型或模式时，只显示当前用到的参数，节点高度跟着收；藏掉的参数会断开它自己的连线。
+
 ### 2026-11-23
 
 1、`SynVow Seedance 2.5` 新增 `seedance-2-5-flash`，画质 `480p`、`720p`。`sd2.5-特惠版` 画质改为 `480p`、`720p`、`1080p`、`4k`支持。  
@@ -266,7 +276,7 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 
 | 节点名称 | 模型 | 描述 |
 |----------|------|------|
-| SynVow NanoBanana | nanobanana | 文生图 |
+| SynVow NanoBanana | 全能N3 / 全能N2 / 全能Npro | 文生图；N3 可放大、背景透明，最高 8K |
 | SynVow NanoBanana (T_batch) | nanobanana | 批量文生图 |
 | SynVow NanoBanana (I_batch) | nanobanana | 批量图生图 |
 | SynVow NanoBanana (T_I_batch) | nanobanana | 文生图 + 图生图混合批量 |
@@ -274,10 +284,10 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 | SynVow MAI-image (T_batch) | MAI-image-2.6 | 提示词列表批量 |
 | SynVow MAI-image (I_batch) | MAI-image-2.6 | 提示词 × 多组图批量 |
 | SynVow MAI-image (T_I_batch) | MAI-image-2.6 | 提示词与图像组配对批量 |
-| SynVow 即梦 | 即梦5.5 / 即梦5.0-pro / 即梦5.0-flash | 文生图·图生图 |
-| SynVow 即梦 (T_batch) | 即梦5.5 / 即梦5.0-pro / 即梦5.0-flash | 提示词列表批量 |
-| SynVow 即梦 (I_batch) | 即梦5.5 / 即梦5.0-pro / 即梦5.0-flash | 提示词 × 多组图批量 |
-| SynVow 即梦 (T_I_batch) | 即梦5.5 / 即梦5.0-pro / 即梦5.0-flash | 提示词与图像组配对批量 |
+| SynVow 即梦 | 即梦5.5-稳定 / 即梦5.0-pro-稳定 / 即梦5.0-flash-稳定 / 即梦5.0-flash-企业 | 文生图·图生图；5.5 可选背景 |
+| SynVow 即梦 (T_batch) | 同上 | 提示词列表批量 |
+| SynVow 即梦 (I_batch) | 同上 | 提示词 × 多组图批量 |
+| SynVow 即梦 (T_I_batch) | 同上 | 提示词与图像组配对批量 |
 | SynVow GK1.5 | grok-image-1.5-稳定 | 文生图·图生图（最多 1 张参考图） |
 | SynVow GK1.5 (T_batch) | grok-image-1.5-稳定 | 提示词列表批量 |
 | SynVow GK1.5 (I_batch) | grok-image-1.5-稳定 | 提示词 × 图像列表批量 |
@@ -301,7 +311,7 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 
 | 节点名称 | 模型 | 描述 |
 |----------|------|------|
-| SynVow wan-video | wan3.0-video-wd | 文/图/视频/音频参考生视频；480P/720P/1080P，时长 2～30 秒 |
+| SynVow wan-video | happywan-超惠 / happywan-Prime-超惠 / wan3.0-video-稳定 / wan3.0-video-企业 | 文/图/视频/音频参考生视频；超惠最长 45 秒，可到 4k |
 | SynVow Seedance 2.5 | seedance-2.5 / seedance-2-5-flash / sd2.5-特惠版 | flash 仅 480p/720p；特惠版 480p/720p/1080p/4k，时长 4～30 秒 |
 | SynVow Seedance | seedance-2.0-* | `/image/edit`：文/图/视频/音频参考；输出路径/URL/信息 |
 | SynVow Seedance2.0 视频生成 (720P) | seedance_2_720p | `/image/edit` + `content[]`，固定 720P；输出路径/URL/信息 |
@@ -315,15 +325,14 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 | 节点名称 | 模型 | 描述 |
 |----------|------|------|
 | [荐]视频解析30+ | jiexi30+ | 30+ 平台无水印下载，多条链接输出列表，每 2 秒最多 5 个 |
-| 主页解析 | dyshow | 第一条主页链接加页码，`works` 为作品链接列表 |
+| 主页解析 | dyshow | 最新作品 / 页码获取 / 区间获取，`works` 为作品链接列表 |
 
 ### 💫SynVow_api/api/音频
 
 | 节点名称 | 模型 | 描述 |
 |----------|------|------|
-| SynVow Suno 灵感模式 | suno5.5 | 灵感模式音乐生成（输出 `AUDIO`） |
-| SynVow Suno 自定义模式 | suno5.5 | 自定义模式音乐生成（标题/标签，输出 `AUDIO`） |
-| SynVow Doubao 语音 | doubao-seed-audio-1.0 | 语音合成（wav/mp3，最多 3 段参考音频） |
+| SynVow Suno 6 | suno6 / suno6-fc / suno6-yc | 生成 / 翻唱 / 延长，灵感或自定义（输出 `AUDIO`） |
+| SynVow Doubao 语音 | seed-audio-1.5 / doubao-seed-audio-1.0 | 1.5：文生、多模态参考、分轨、视频翻配；1.0 最多 3 段参考音频 |
 
 ### 💫SynVow_api/api/文本
 

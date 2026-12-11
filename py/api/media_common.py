@@ -217,16 +217,16 @@ def parse_task_id(data):
 
 _URL_FIELD_KEYS = (
     "result_url", "url", "image_url", "imageUrl", "video_url", "video",
-    "cld2VideoUrl", "result_file",
+    "cld2VideoUrl", "result_file", "audio_url", "audioUrl", "cld2AudioUrl",
 )
 _NEST_FIELD_KEYS = (
     "content", "images", "results", "data", "result", "output", "outputs",
-    "sourceData", "task_result", "videos", "resultImages", "items",
+    "sourceData", "task_result", "videos", "resultImages", "items", "audios", "music",
 )
 
 
 def extract_result_urls(value):
-    """从任务结果里取出全部 http(s) 资源 URL（图/视通用，去重保序）。"""
+    """从任务结果里取出全部 http(s) 资源 URL（图/视/音通用，去重保序）。"""
     out, seen = [], set()
 
     def add(u):
@@ -380,7 +380,7 @@ def _default_poll_failed(inner):
     return status in _FAILURE, status
 
 
-def poll_edit_task(api_key, task_id, model, tag, consumption_id="", timeout=1800, interval=5,
+def poll_edit_task(api_key, task_id, model, tag, consumption_id="", timeout=2700, interval=5,
                    check_success=None, check_failed=None, pick_url=None, fail_soft=False,
                    extra_body=None):
     """

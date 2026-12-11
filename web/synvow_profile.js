@@ -1,7 +1,7 @@
 /**
  * SynVow 个人中心对话框
  */
-import { $el, getToken, injectStyle, API_BASE, authedGet, postJson } from "./dom.js";
+import { $el, getToken, injectStyle, API_BASE, authedGet, postJson, escapeHtml } from "./dom.js";
 import { showLoginDialog, clearAuthFile } from "./synvow_login.js";
 
 const SUPPORT_WECHAT_ID = "manhualvren";
@@ -91,9 +91,7 @@ export function showProfileDialog() {
         $el("div.sv-profile-loading", { textContent: "加载中..." })
     ]);
 
-    profileDialog = $el("div.sv-profile-overlay", {
-        onclick: (e) => { if (e.target === profileDialog) hideProfileDialog(); }
-    }, [
+    profileDialog = $el("div.sv-profile-overlay", {}, [
         $el("div.sv-profile-dialog", {}, [
             $el("button.sv-profile-close", { textContent: "×", onclick: hideProfileDialog }),
             $el("div.sv-profile-title", { innerHTML: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:18px;height:18px"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> 个人中心` }),
@@ -155,14 +153,10 @@ export function showProfileDialog() {
                         <span class="sv-profile-link" id="sv-set-pwd-btn">设置密码</span>
                         <span class="sv-profile-link" id="sv-change-pwd-btn">修改密码</span>
                     </div>
-                    <div class="sv-profile-stats" style="grid-template-columns:repeat(2,1fr);">
+                    <div class="sv-profile-stats" style="grid-template-columns:1fr;">
                         <div class="sv-profile-stat">
                             <div class="sv-profile-stat-label">当前余额</div>
                             <div class="sv-profile-stat-value">${fmt(summary.current_balance ?? summary.balance)}<span class="sv-currency-unit">星币</span></div>
-                        </div>
-                        <div class="sv-profile-stat">
-                            <div class="sv-profile-stat-label">总充值量</div>
-                            <div class="sv-profile-stat-value">${fmt(summary.total_recharge)}<span class="sv-currency-unit">星币</span></div>
                         </div>
                     </div>
                     <div class="sv-profile-row" style="gap:20px;">
@@ -378,7 +372,6 @@ async function openTeamCharges(token, memberId, page = 1) {
         box.className = "sv-profile-overlay";
         box.style.zIndex = "10005";
         document.body.appendChild(box);
-        box.onclick = (e) => { if (e.target === box) box.remove(); };
     }
     const res = await authedGet(`/account/consumption-records?page=${page}&page_size=10&member_id=${memberId}`, token);
     const failed = !res || res.code !== 200;
@@ -439,7 +432,6 @@ function showUpgradeDialog() {
     `;
     const close = () => overlay.remove();
     overlay.querySelector(".sv-profile-close").onclick = close;
-    overlay.onclick = (e) => { if (e.target === overlay) close(); };
     document.body.appendChild(overlay);
 }
 
@@ -542,7 +534,6 @@ function showEditNicknameDialog(currentNickname) {
     const closeModal = () => modal.remove();
     document.getElementById('sv-nickname-close').onclick = closeModal;
     document.getElementById('sv-nickname-cancel').onclick = closeModal;
-    modal.onclick = (e) => { if (e.target === modal) closeModal(); };
 
     document.getElementById('sv-nickname-submit').onclick = async () => {
         const newNickname = document.getElementById('sv-nickname-input').value.trim();
@@ -611,7 +602,6 @@ function showChangePasswordDialog() {
     const closeModal = () => modal.remove();
     document.getElementById('sv-pwd-close').onclick = closeModal;
     document.getElementById('sv-pwd-cancel').onclick = closeModal;
-    modal.onclick = (e) => { if (e.target === modal) closeModal(); };
 
     // 显示/隐藏密码切换
     modal.querySelectorAll('.sv-pwd-eye').forEach(eye => {
@@ -670,12 +660,6 @@ function showChangePasswordDialog() {
     };
 }
 
-function escapeHtml(s) {
-    return String(s ?? "").replace(/[&<>"']/g, (c) => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    }[c]));
-}
-
 function maskPhone(phone) {
     const p = String(phone || "");
     if (!p) return "未绑定";
@@ -723,7 +707,6 @@ function openProfileModal(innerHtml) {
     let timer = null;
     const close = () => { if (timer) clearInterval(timer); modal.remove(); };
     modal.querySelector(".sv-profile-close")?.addEventListener("click", close);
-    modal.onclick = (e) => { if (e.target === modal) close(); };
     return {
         modal,
         close,
