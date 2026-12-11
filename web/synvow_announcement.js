@@ -37,7 +37,7 @@ function ensureDialogStyle() {
         .sv-an-detail-title { font-size:20px; font-weight:700; margin-bottom:7px; }
         .sv-an-detail-date { color:#71869a; font-size:12px; margin-bottom:14px; }
         .sv-an-detail-cover { display:block; max-width:100%; max-height:280px; margin:0 auto 16px; border-radius:8px; }
-        .sv-an-detail-body { color:#d7e0e8; font-size:14px; line-height:1.7; overflow-wrap:anywhere; }
+        .sv-an-detail-body { color:#d7e0e8; font-size:14px; line-height:1.7; overflow-wrap:anywhere; white-space:pre-wrap; }
         .sv-an-detail-body img { max-width:100%; height:auto; }
     ` + paginationCss("sv-an"));
 }
