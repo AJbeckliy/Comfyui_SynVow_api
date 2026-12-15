@@ -9,7 +9,7 @@ from py.api import gpt_image_2_alpha_synvow as alpha
 class GptImage2AlphaBackgroundOptionTests(unittest.TestCase):
     def test_transparent_input_defaults_to_enabled(self):
         transparent_input = alpha.SynVowGptImage2Alpha_TBatch.INPUT_TYPES()["required"]["transparent"]
-        self.assertEqual(transparent_input, ("BOOLEAN", {"default": True}))
+        self.assertEqual(transparent_input, ("BOOLEAN", {"default": True, "lazy": True}))
 
     def test_background_payload_supports_transparent_and_opaque(self):
         transparent_payload = {}
@@ -54,7 +54,7 @@ class GptImage2AlphaBackgroundOptionTests(unittest.TestCase):
     @mock.patch.object(alpha.synvow_auth, "make_api_headers", return_value={"X-API-Key": "test"})
     @mock.patch.object(alpha.synvow_auth, "read_api_key", return_value="test-key")
     @mock.patch.object(alpha, "_run_tasks_with_background", return_value=["https://test/image.png"])
-    def test_auto_aspect_follows_first_reference_image(
+    def test_official_auto_aspect_stays_auto_with_reference(
         self,
         run_tasks,
         _read_api_key,
@@ -72,13 +72,13 @@ class GptImage2AlphaBackgroundOptionTests(unittest.TestCase):
             prompts_list=["test"],
             image1=torch.zeros((1, 907, 482, 3)),
         )
-        self.assertEqual(run_tasks.call_args.args[2], "9:16")
+        self.assertEqual(run_tasks.call_args.args[2], "auto")
 
     @mock.patch.object(alpha.synvow_auth, "refresh_balance")
     @mock.patch.object(alpha.synvow_auth, "make_api_headers", return_value={"X-API-Key": "test"})
     @mock.patch.object(alpha.synvow_auth, "read_api_key", return_value="test-key")
     @mock.patch.object(alpha, "_run_tasks_with_background", return_value=["https://test/image.png"])
-    def test_image25_auto_aspect_uses_reference_matched_custom_size(
+    def test_image25_auto_aspect_stays_auto_with_reference(
         self,
         run_tasks,
         _read_api_key,
@@ -96,7 +96,7 @@ class GptImage2AlphaBackgroundOptionTests(unittest.TestCase):
             prompts_list=["test"],
             image1=torch.zeros((1, 907, 482, 3)),
         )
-        self.assertEqual(run_tasks.call_args.args[2], "816x1536")
+        self.assertEqual(run_tasks.call_args.args[2], "auto")
 
     @mock.patch.object(alpha.synvow_auth, "refresh_balance")
     @mock.patch.object(alpha.synvow_auth, "make_api_headers", return_value={"X-API-Key": "test"})
@@ -196,7 +196,7 @@ class GptImage2AlphaBackgroundOptionTests(unittest.TestCase):
         "_run_tasks_with_background",
         return_value=["https://test/bg.png", "https://test/subject.png", "https://test/text.png", "https://test/decor.png"],
     )
-    def test_quality_split_routing_assigns_verified_models_per_slot(
+    def test_layers_share_selected_model_and_quality(
         self,
         run_tasks,
         _read_api_key,
@@ -218,16 +218,14 @@ class GptImage2AlphaBackgroundOptionTests(unittest.TestCase):
             transparent=True,
             seed=1,
             prompts_list=prompts,
-            split_routing="质量优先自动路由",
             image1=torch.zeros((1, 907, 482, 3)),
         )
         tasks = run_tasks.call_args.args[0]
-        self.assertEqual(tasks[0][3]["model"], "gpt-image-2.5-sunburst-2609")
-        self.assertEqual(tasks[1][3]["model"], "gpt-image-2.5-sunburst-2609")
-        self.assertEqual(tasks[2][3]["model"], "gpt-image-2.5-sunburst-gf")
-        self.assertEqual(tasks[2][3]["quality"], "high")
-        self.assertEqual(tasks[3][3]["model"], "gpt-image-2.5-flare-2609")
-        self.assertIn("质量优先分槽路由=4/4", status)
+        self.assertEqual([task[0] for task in tasks], prompts)
+        self.assertEqual([task[2] for task in tasks], [False, True, True, True])
+        self.assertEqual(run_tasks.call_args.args[1], "gpt-image-2.5-sunburst-2609")
+        self.assertEqual(run_tasks.call_args.args[3], "medium")
+        self.assertIn("4/4", status)
 
     @mock.patch.object(alpha, "_raise_if_alpha_cancelled")
     @mock.patch.object(alpha, "_sleep_interruptible")

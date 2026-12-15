@@ -503,7 +503,7 @@ def call_synvow_llm(model, system_prompt, user_prompt, image_urls=None, temperat
     last_error = None
     for attempt in range(3):
         try:
-            res = requests.post(url, headers=headers, json=payload, timeout=600, verify=False)
+            res = requests.post(url, headers=headers, json=payload, timeout=600)
             if res.status_code != 200:
                 raise RuntimeError(f"HTTP {res.status_code}: {res.text[:500]}")
             content = synvow_auth.parse_chat_response(res.json()) or ""

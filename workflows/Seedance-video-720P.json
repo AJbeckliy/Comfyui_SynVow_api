@@ -474,7 +474,7 @@
     },
     {
       "id": 17,
-      "type": "SynVowSeedance2Video",
+      "type": "SynVowSeedance",
       "pos": [
         293.48927440070804,
         1582.025715957479
@@ -536,6 +536,12 @@
           "link": null
         },
         {
+          "name": "image_9",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
+        },
+        {
           "name": "video_path",
           "shape": 7,
           "type": "STRING",
@@ -581,16 +587,15 @@
       "properties": {
         "aux_id": "AJbeckliy/Comfyui_SynVow_api",
         "ver": "d945e9349b65e18110eb3c2cc5c79cfaece44857",
-        "Node name for S&R": "SynVowSeedance2Video"
+        "Node name for S&R": "SynVowSeedance"
       },
       "widgets_values": [
         "",
-        "seedance2.0",
+        "seedance-2.0",
         "adaptive",
         "5",
         "720p",
         true,
-        false,
         0,
         "randomize",
         "",
@@ -724,7 +729,7 @@
     },
     {
       "id": 7,
-      "type": "SynVowSeedance2Video",
+      "type": "SynVowSeedance",
       "pos": [
         -593.3813178680632,
         845.2443460758088
@@ -784,6 +789,12 @@
           "shape": 7,
           "type": "IMAGE",
           "link": null
+        },
+        {
+          "name": "image_9",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
         }
       ],
       "outputs": [
@@ -813,16 +824,15 @@
       "properties": {
         "aux_id": "AJbeckliy/Comfyui_SynVow_api",
         "ver": "d945e9349b65e18110eb3c2cc5c79cfaece44857",
-        "Node name for S&R": "SynVowSeedance2Video"
+        "Node name for S&R": "SynVowSeedance"
       },
       "widgets_values": [
         "",
-        "seedance2.0",
+        "seedance-2.0",
         "adaptive",
         "5",
         "720p",
         true,
-        false,
         0,
         "randomize",
         "",
@@ -833,7 +843,7 @@
     },
     {
       "id": 2,
-      "type": "SynVowSeedance2Video",
+      "type": "SynVowSeedance",
       "pos": [
         -981.3843894662533,
         137.17741670201076
@@ -893,6 +903,12 @@
           "shape": 7,
           "type": "IMAGE",
           "link": null
+        },
+        {
+          "name": "image_9",
+          "type": "IMAGE",
+          "shape": 7,
+          "link": null
         }
       ],
       "outputs": [
@@ -922,16 +938,15 @@
       "properties": {
         "aux_id": "AJbeckliy/Comfyui_SynVow_api",
         "ver": "d945e9349b65e18110eb3c2cc5c79cfaece44857",
-        "Node name for S&R": "SynVowSeedance2Video"
+        "Node name for S&R": "SynVowSeedance"
       },
       "widgets_values": [
         "",
-        "seedance2.0",
+        "seedance-2.0",
         "adaptive",
         "5",
         "720p",
         true,
-        false,
         0,
         "randomize",
         "",
@@ -1059,7 +1074,7 @@
       19,
       1,
       17,
-      8,
+      9,
       "STRING"
     ],
     [
@@ -1067,7 +1082,7 @@
       20,
       1,
       17,
-      9,
+      10,
       "STRING"
     ]
   ],

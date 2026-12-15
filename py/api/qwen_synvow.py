@@ -2,11 +2,10 @@
 SynVow Qwen API node - Chat
 """
 
-import concurrent.futures
 import requests as _requests
 
 from . import synvow_auth
-from .media_common import DIRECT_API_BASE, upload_image as _upload_image, upload_media_file
+from .media_common import check_interrupted, run_media_batch, DIRECT_API_BASE, upload_image as _upload_image, upload_media_file
 from .model_display import combo_models, resolve_model
 
 QWEN_API_MODELS = [
@@ -49,7 +48,8 @@ def _request_qwen(img_tensors, model_name, user_prompt, api_key, video_path=""):
     headers = synvow_auth.make_api_headers(api_key)
     url = f"{DIRECT_API_BASE}/api/models/completions"
     print(f"[Qwen] {model_name} 模型正在生成...")
-    res = _requests.post(url, headers=headers, json=request_body, timeout=600, verify=False)
+    check_interrupted()
+    res = _requests.post(url, headers=headers, json=request_body, timeout=600)
     if res.status_code != 200:
         raise RuntimeError(f"HTTP {res.status_code}: {res.text[:200]}")
     print(f"[Qwen] {model_name} 模型生成完毕。")
@@ -167,18 +167,15 @@ class SynVowQwenAPI_TBatch:
         if not prompts:
             prompts = [""]
         print(f"[Qwen TBatch] {len(prompts)} 条 prompt, model={model_name}")
-        outputs = [None] * len(prompts)
+
+        def request(prompt):
+            return _request_qwen(imgs, model_name, prompt, api_key, video)
+
         try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=max(len(prompts), 1)) as executor:
-                future_map = {
-                    executor.submit(_request_qwen, imgs, model_name, p, api_key, video): i
-                    for i, p in enumerate(prompts)
-                }
-                for future in concurrent.futures.as_completed(future_map):
-                    outputs[future_map[future]] = future.result()
-            return (outputs,)
+            return (run_media_batch(request, prompts),)
         finally:
             synvow_auth.refresh_balance()
+
 
 
 NODE_CLASS_MAPPINGS = {

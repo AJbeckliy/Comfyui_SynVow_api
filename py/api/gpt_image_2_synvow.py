@@ -2,16 +2,17 @@
 SynVow GPT-Image-2 节点
 """
 
-import concurrent.futures
 import random as _random
 import time
 
 import comfy.utils
-import urllib3
 
 from . import synvow_auth
 from .media_common import (
-    download_image_tensors,
+    run_media_batch,
+    check_interrupted,
+    download_image_batch,
+    image_batch_status,
     extract_result_urls,
     is_changed_by_inputs as _is_changed,
     poll_edit_task,
@@ -22,8 +23,6 @@ from .media_common import (
 )
 
 from .model_display import combo_models, display_name, resolve_model
-
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
 _RATIO_TO_SIZE_1K = {
@@ -231,14 +230,25 @@ def _resolve_size_params(model, aspect_ratio, resolution):
     return eff_resolution, ratio_map.get(aspect, "auto")
 
 
-def _param_inputs():
+def _lazy_inputs(model_type=None, **inputs):
+    family = _family(_unpack(model_type))
+    active = {
+        "gpt_style": _shows_style(family),
+        "quality": _shows_quality(family),
+        "resolution": not _locked_resolution(family),
+        "transparent": _shows_transparent(family),
+    }
+    return [name for name, used in active.items() if used and name in inputs and _unpack(inputs[name]) is None]
+
+
+def _param_inputs(*, aspect_default="1:1", transparent_default=False):
     return {
         "model_type": (_MODEL_TYPE_OPTIONS, {"default": _DEFAULT_GPT_IMAGE_COMBO}),
-        "gpt_style": (_STYLES, {"default": "sunburst"}),
-        "quality": (_QUALITIES_EXT, {"default": "auto"}),
-        "resolution": (["1K", "2K", "4K"], {"default": "1K"}),
-        "aspect_ratio": (_ASPECTS, {"default": "1:1"}),
-        "transparent": ("BOOLEAN", {"default": False}),
+        "gpt_style": (_STYLES, {"lazy": True, "default": "sunburst"}),
+        "quality": (_QUALITIES_EXT, {"lazy": True, "default": "auto"}),
+        "resolution": (["1K", "2K", "4K"], {"lazy": True, "default": "1K"}),
+        "aspect_ratio": (_ASPECTS, {"default": aspect_default}),
+        "transparent": ("BOOLEAN", {"lazy": True, "default": transparent_default}),
         "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
     }
 
@@ -347,19 +357,10 @@ def _build_payload(model, prompt, size, quality, resolution, is_img2img, img_ten
 
 
 def _poll_urls(api_key, task_id, model, consumption_id=""):
-    def pick(inner, data):
-        found = extract_result_urls(inner) or extract_result_urls(data)
-        return found or None
-
-    result = poll_edit_task(
+    return poll_edit_task(
         api_key, task_id, model, "GPT-Image-2",
-        consumption_id=consumption_id or "", fail_soft=True, pick_url=pick,
-    )
-    if not result:
-        return []
-    if isinstance(result, list):
-        return result
-    return [result]
+        consumption_id=consumption_id or "", fail_soft=True, pick_url=extract_result_urls,
+    ) or []
 
 
 def _run_tasks(tasks, model, size, quality, resolution, is_img2img, api_key,
@@ -370,6 +371,7 @@ def _run_tasks(tasks, model, size, quality, resolution, is_img2img, api_key,
 
     submitted = []
     for i, (p, imgs) in enumerate(tasks):
+        check_interrupted()
         payload = _build_payload(
             model, p, size, quality, resolution, is_img2img, imgs,
             api_key=api_key, gpt_style=gpt_style, transparent=transparent,
@@ -393,8 +395,7 @@ def _run_tasks(tasks, model, size, quality, resolution, is_img2img, api_key,
         pbar.update(1)
         return urls
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(total, 1)) as executor:
-        poll_results = list(executor.map(_poll_one, submitted))
+    poll_results = run_media_batch(_poll_one, submitted)
 
     image_urls = []
     for i, urls in enumerate(poll_results):
@@ -410,6 +411,7 @@ class SynVowGptImage2:
     FUNCTION = "generate"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -462,7 +464,7 @@ class SynVowGptImage2:
         successful = sum(1 for u in image_urls if u)
         status_str = f"已完成 model={model} size={size} quality={quality}" if successful else f"[ERROR] 生成失败 model={model} size={size}"
 
-        out_tensor = stack_image_tensors(image_urls, tag="GPT-Image-2")
+        out_tensor = stack_image_tensors(image_urls, tag="GPT-Image-2", preserve_alpha=transparent and _shows_transparent(_family(model)))
         synvow_auth.refresh_balance()
         return (out_tensor, status_str)
 
@@ -472,6 +474,7 @@ class SynVowGptImage2_TBatch:
     FUNCTION = "process_batch"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     OUTPUT_IS_LIST = (True, False)
 
     @classmethod
@@ -525,11 +528,9 @@ class SynVowGptImage2_TBatch:
             tasks, model, size, quality, eff_resolution, is_img2img, api_key,
             gpt_style=style, transparent=transparent,
         )
-        image_list = download_image_tensors(image_urls, tag="GPT-Image-2")
-
-        successful = sum(1 for u in image_urls if u)
-        status_str = f"已完成 {successful}/{total} model={model} size={size} quality={quality}" if successful else f"[ERROR] 所有任务失败 model={model} total={total}"
-        print(f"[GPT-Image-2 TBatch] 完成: {successful}/{total}")
+        image_list, download_failed = download_image_batch(image_urls, tag="GPT-Image-2", preserve_alpha=transparent and _shows_transparent(_family(model)))
+        status_str = image_batch_status(image_urls, total, download_failed)
+        status_str += f" model={model} size={size} quality={quality}"
         synvow_auth.refresh_balance()
         return (image_list, status_str)
 
@@ -538,6 +539,7 @@ class SynVowGptImage2_IBatch:
     FUNCTION = "process_batch"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     OUTPUT_IS_LIST = (True, False)
 
     @classmethod
@@ -596,11 +598,9 @@ class SynVowGptImage2_IBatch:
             tasks, model, size, quality, eff_resolution, True, api_key,
             gpt_style=style, transparent=transparent,
         )
-        image_list = download_image_tensors(image_urls, tag="GPT-Image-2")
-
-        successful = sum(1 for u in image_urls if u)
-        status_str = f"已完成 {successful}/{batch_size} model={model} size={size} quality={quality}" if successful else f"[ERROR] 所有任务失败 model={model} total={batch_size}"
-        print(f"[GPT-Image-2 IBatch] 完成: {successful}/{batch_size}")
+        image_list, download_failed = download_image_batch(image_urls, tag="GPT-Image-2", preserve_alpha=transparent and _shows_transparent(_family(model)))
+        status_str = image_batch_status(image_urls, batch_size, download_failed)
+        status_str += f" model={model} size={size} quality={quality}"
         synvow_auth.refresh_balance()
         return (image_list, status_str)
 
@@ -610,6 +610,7 @@ class SynVowGptImage2_TIBatch:
     FUNCTION = "process_batch"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     OUTPUT_IS_LIST = (True, False)
 
     @classmethod
@@ -684,11 +685,9 @@ class SynVowGptImage2_TIBatch:
             tasks, model, size, quality, eff_resolution, True, api_key,
             gpt_style=style, transparent=transparent,
         )
-        image_list = download_image_tensors(image_urls, tag="GPT-Image-2")
-
-        successful = sum(1 for u in image_urls if u)
-        status_str = f"已完成 {successful}/{batch_size} model={model} size={size} quality={quality}" if successful else f"[ERROR] 所有任务失败 model={model} total={batch_size}"
-        print(f"[GPT-Image-2 TIBatch] 完成: {successful}/{batch_size}")
+        image_list, download_failed = download_image_batch(image_urls, tag="GPT-Image-2", preserve_alpha=transparent and _shows_transparent(_family(model)))
+        status_str = image_batch_status(image_urls, batch_size, download_failed)
+        status_str += f" model={model} size={size} quality={quality}"
         synvow_auth.refresh_balance()
         return (image_list, status_str)
 

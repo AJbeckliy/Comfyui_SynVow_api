@@ -8,6 +8,10 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 
 ## Changelog
 
+### 2026-12-15
+
+`SynVow NanoBanana` and all three batch nodes now support `全能N3-低价` for text-to-image and image-to-image generation at 1K, 2K, and 4K.
+
 ### 2026-12-12
 
 1. `SynVow NanoBanana` (including batch) adds `全能N3-稳定`: generate / upscale.
@@ -276,7 +280,7 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 
 | Node | Model | Description |
 |------|-------|-------------|
-| SynVow NanoBanana | 全能N3 / 全能N2 / 全能Npro | Text-to-image; N3 can upscale, with transparent background, up to 8K |
+| SynVow NanoBanana | 全能N3 / 全能N2 / 全能Npro | Text-to-image and image-to-image. 全能N3-稳定 supports upscaling, transparent backgrounds, and up to 8K |
 | SynVow NanoBanana (T_batch) | nanobanana | Batch text-to-image |
 | SynVow NanoBanana (I_batch) | nanobanana | Batch image-to-image |
 | SynVow NanoBanana (T_I_batch) | nanobanana | Mixed text-to-image + image-to-image batch |
@@ -402,6 +406,8 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 ---
 
 ## Installation
+
+Nodes that upload local image, video or audio references send the files to RunningHub and pass their URLs to SynVow.
 
 1. Clone this repository into ComfyUI `custom_nodes`:
 

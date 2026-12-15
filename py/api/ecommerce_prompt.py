@@ -164,7 +164,7 @@ class EcommercePromptGenerator:
         if seed is not None:
             payload["seed"] = seed % 2147483647
         print(f"[EcommercePrompt] {model} 模型正在生成...")
-        res = requests.post(url, headers=headers, json=payload, timeout=600, verify=False)
+        res = requests.post(url, headers=headers, json=payload, timeout=600)
         if res.status_code != 200:
             raise RuntimeError(f"HTTP {res.status_code}: {res.text}")
         result = synvow_auth.parse_chat_response(res.json()) or ""

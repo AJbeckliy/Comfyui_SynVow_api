@@ -8,15 +8,12 @@ import pathlib
 import re
 
 import requests
-import urllib3
 
 from . import synvow_auth
 from .gemini_synvow import GEMINI_MODEL_OPTIONS
 from .gpt_synvow import DEFAULT_GPT_MODEL, GPT_MODEL_OPTIONS
 from .model_display import resolve_model
 from .media_common import upload_image as _upload_image, DIRECT_API_BASE as _DIRECT_API_BASE
-
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 _CHAT_URL = f"{_DIRECT_API_BASE}/api/models/completions"
 
@@ -126,7 +123,7 @@ class PromptOptimizeBReferenceImage:
             ],
         }
         print(f"[ReferenceOptimizer] {actual_model} 模型正在生成...")
-        res = requests.post(_CHAT_URL, headers=headers, json=payload, timeout=(30, 600), verify=False)
+        res = requests.post(_CHAT_URL, headers=headers, json=payload, timeout=(30, 600))
         try:
             res.raise_for_status()
         except requests.exceptions.HTTPError as e:

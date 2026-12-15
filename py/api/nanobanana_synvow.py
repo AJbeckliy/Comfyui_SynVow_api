@@ -1,15 +1,16 @@
 """NanoBanana SynVow 图像生成 / 批量生成"""
 
-import concurrent.futures
 import random as _random
 import time
 
 import comfy.utils
-import urllib3
 
 from . import synvow_auth
 from .media_common import (
-    download_image_tensors,
+    run_media_batch,
+    check_interrupted,
+    download_image_batch,
+    image_batch_status,
     extract_result_urls,
     is_changed_by_inputs as _is_changed,
     poll_edit_task,
@@ -22,13 +23,13 @@ from .media_common import (
 from .gpt_image_2_synvow import _RATIO_MAPS
 from .model_display import combo_models, display_name, pick_model
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
 _N3_MODEL = "nano-banana-3-wd"
+_N3_LOW_COST_MODEL = "nano-banana-3-dj"
 _CH_MODEL = "gemini-3.1-flash-image-preview-ch"
 _CH_T2I = "gemini-3.1-flash-image-preview-ch-t2i"
 _API_MODELS = [
     _N3_MODEL,
+    _N3_LOW_COST_MODEL,
     "nanobanana2.1-dj",
     "nanobanana2.1-wd",
     "nanobanana2.1-qy",
@@ -179,25 +180,16 @@ def _build_payload(model, prompt, aspect_ratio, image_size, is_img2img, img_tens
         payload["aspectRatio"] = aspect_ratio
     if image_size:
         payload["imageSize"] = image_size
-    if image_urls:
+    if image_urls or model == _N3_LOW_COST_MODEL:
         payload["images"] = image_urls
     return payload
 
 
 def _poll_urls(api_key, task_id, model, consumption_id=""):
-    def pick(inner, data):
-        found = extract_result_urls(inner) or extract_result_urls(data)
-        return found or None
-
-    result = poll_edit_task(
+    return poll_edit_task(
         api_key, task_id, model, "NanoBanana",
-        consumption_id=consumption_id or "", fail_soft=True, pick_url=pick,
-    )
-    if not result:
-        return []
-    if isinstance(result, list):
-        return result
-    return [result]
+        consumption_id=consumption_id or "", fail_soft=True, pick_url=extract_result_urls,
+    ) or []
 
 
 def _run_tasks(tasks, model, aspect_ratio, image_size, is_img2img, api_key,
@@ -207,6 +199,7 @@ def _run_tasks(tasks, model, aspect_ratio, image_size, is_img2img, api_key,
 
     submitted = []
     for i, (p, imgs) in enumerate(tasks):
+        check_interrupted()
         try:
             payload = _build_payload(
                 model, p, aspect_ratio, image_size, is_img2img, imgs,
@@ -230,8 +223,7 @@ def _run_tasks(tasks, model, aspect_ratio, image_size, is_img2img, api_key,
         pbar.update(1)
         return urls
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(total, 1)) as executor:
-        poll_results = list(executor.map(_poll_one, submitted))
+    poll_results = run_media_batch(_poll_one, submitted)
 
     image_urls = []
     for i, urls in enumerate(poll_results):
@@ -246,12 +238,25 @@ def _run_tasks(tasks, model, aspect_ratio, image_size, is_img2img, api_key,
 def _common_required():
     return {
         "model_type": (_MODEL_OPTIONS, {"default": _DEFAULT_NANO_BANANA_COMBO}),
-        "generation_mode": (_GENERATION_MODES, {"default": "生成"}),
-        "aspect_ratio": (_ASPECT_RATIOS, {"default": "1:1"}),
+        "generation_mode": (_GENERATION_MODES, {"lazy": True, "default": "生成"}),
+        "aspect_ratio": (_ASPECT_RATIOS, {"lazy": True, "default": "1:1"}),
         "image_size": (_IMAGE_SIZES, {"default": "2K"}),
-        "background": (_BACKGROUNDS, {"default": "auto"}),
+        "background": (_BACKGROUNDS, {"lazy": True, "default": "auto"}),
         "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
     }
+
+
+def _lazy_inputs(model_type=None, **inputs):
+    model = pick_model(_unpack(model_type), _API_MODELS, _DEFAULT_NANO_BANANA_MODEL)
+    mode = _unpack(inputs.get("generation_mode"))
+    if _is_n3(model) and "generation_mode" in inputs and mode is None:
+        return ["generation_mode"]
+    if _is_upscale(model, mode):
+        return []
+    active = ["aspect_ratio", "prompt", "prompts_list", "prompt_order"]
+    if _is_n3(model):
+        active.append("background")
+    return [key for key in active if key in inputs and _unpack(inputs[key]) is None]
 
 
 def _normalize_run_params(model_type, aspect_ratio, image_size, background, generation_mode):
@@ -260,7 +265,7 @@ def _normalize_run_params(model_type, aspect_ratio, image_size, background, gene
     if not _is_n3(model):
         mode = "生成"
     size = _normalize_image_size(model, _unpack(image_size) or "2K")
-    bg = _normalize_background(_unpack(background))
+    bg = _normalize_background(_unpack(background)) if _is_n3(model) and mode == "生成" else "auto"
     aspect = _unpack(aspect_ratio) or "1:1"
     return model, mode, aspect, size, bg
 
@@ -291,13 +296,14 @@ class SynVowNanoBanana:
     FUNCTION = "generate"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": _common_required(),
             "optional": {
-                "prompt": ("STRING", {"multiline": True, "default": ""}),
+                "prompt": ("STRING", {"lazy": True, "multiline": True, "default": ""}),
                 "image1": ("IMAGE",), "image2": ("IMAGE",), "image3": ("IMAGE",),
                 "image4": ("IMAGE",), "image5": ("IMAGE",), "image6": ("IMAGE",),
                 "image7": ("IMAGE",), "image8": ("IMAGE",), "image9": ("IMAGE",),
@@ -336,7 +342,7 @@ class SynVowNanoBanana:
             status_str = f"已完成 model={model} mode={mode} aspectRatio={aspect_ratio} size={image_size}"
         else:
             status_str = f"[ERROR] 生成失败 model={model} mode={mode}"
-        out_tensor = stack_image_tensors(image_urls, tag="NanoBanana")
+        out_tensor = stack_image_tensors(image_urls, tag="NanoBanana", preserve_alpha=_is_n3(model) and mode == "生成" and background == "transparent")
         synvow_auth.refresh_balance()
         return (out_tensor, status_str)
 
@@ -345,6 +351,7 @@ class SynVowNanoBanana_TBatch:
     FUNCTION = "process_batch"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     OUTPUT_IS_LIST = (True, False)
 
     @classmethod
@@ -352,7 +359,7 @@ class SynVowNanoBanana_TBatch:
         return {
             "required": _common_required(),
             "optional": {
-                "prompts_list": ("STRING", {"forceInput": True}),
+                "prompts_list": ("STRING", {"lazy": True, "forceInput": True}),
                 "image1": ("IMAGE",), "image2": ("IMAGE",), "image3": ("IMAGE",),
                 "image4": ("IMAGE",), "image5": ("IMAGE",), "image6": ("IMAGE",),
                 "image7": ("IMAGE",), "image8": ("IMAGE",), "image9": ("IMAGE",),
@@ -390,13 +397,9 @@ class SynVowNanoBanana_TBatch:
             tasks, model, aspect_ratio, image_size, len(imgs) > 0, api_key,
             background=background, generation_mode=mode,
         )
-        image_list = download_image_tensors(image_urls, tag="NanoBanana")
-        successful = sum(1 for u in image_urls if u)
-        total = len(tasks)
-        status_str = (
-            f"已完成 {successful}/{total} model={model} mode={mode} aspectRatio={aspect_ratio} size={image_size}"
-            if successful else f"[ERROR] 所有任务失败 model={model} total={total}"
-        )
+        image_list, download_failed = download_image_batch(image_urls, tag="NanoBanana", preserve_alpha=_is_n3(model) and mode == "生成" and background == "transparent")
+        status_str = image_batch_status(image_urls, len(tasks), download_failed)
+        status_str += f" model={model} mode={mode} aspectRatio={aspect_ratio} size={image_size}"
         synvow_auth.refresh_balance()
         return (image_list, status_str)
 
@@ -405,13 +408,14 @@ class SynVowNanoBanana_IBatch:
     FUNCTION = "process_batch"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     OUTPUT_IS_LIST = (True, False)
 
     @classmethod
     def INPUT_TYPES(cls):
         req = {"images_list1": ("IMAGE",)}
         req.update(_common_required())
-        req["prompt"] = ("STRING", {"multiline": True, "default": ""})
+        req["prompt"] = ("STRING", {"lazy": True, "multiline": True, "default": ""})
         return {
             "required": req,
             "optional": {
@@ -450,12 +454,9 @@ class SynVowNanoBanana_IBatch:
             tasks, model, aspect_ratio, image_size, True, api_key,
             background=background, generation_mode=mode,
         )
-        image_list = download_image_tensors(image_urls, tag="NanoBanana")
-        successful = sum(1 for u in image_urls if u)
-        status_str = (
-            f"已完成 {successful}/{batch_size} model={model} mode={mode} aspectRatio={aspect_ratio} size={image_size}"
-            if successful else f"[ERROR] 所有任务失败 model={model} total={batch_size}"
-        )
+        image_list, download_failed = download_image_batch(image_urls, tag="NanoBanana", preserve_alpha=_is_n3(model) and mode == "生成" and background == "transparent")
+        status_str = image_batch_status(image_urls, batch_size, download_failed)
+        status_str += f" model={model} mode={mode} aspectRatio={aspect_ratio} size={image_size}"
         synvow_auth.refresh_balance()
         return (image_list, status_str)
 
@@ -464,13 +465,14 @@ class SynVowNanoBanana_TIBatch:
     FUNCTION = "process_batch"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     OUTPUT_IS_LIST = (True, False)
 
     @classmethod
     def INPUT_TYPES(cls):
         req = {"images_list1": ("IMAGE",)}
         req.update(_common_required())
-        req["prompt_order"] = (["sequential", "reverse", "random"], {"default": "sequential"})
+        req["prompt_order"] = (["sequential", "reverse", "random"], {"lazy": True, "default": "sequential"})
         return {
             "required": req,
             "optional": {
@@ -478,12 +480,12 @@ class SynVowNanoBanana_TIBatch:
                 "images_list3": ("IMAGE",),
                 "images_list4": ("IMAGE",),
                 "images_list5": ("IMAGE",),
-                "prompts_list": ("STRING", {"forceInput": True}),
+                "prompts_list": ("STRING", {"lazy": True, "forceInput": True}),
             },
         }
 
     RETURN_TYPES = ("IMAGE", "STRING")
-    RETURN_NAMES = ("images", "image_urls")
+    RETURN_NAMES = ("images", "status")
     IS_CHANGED = staticmethod(_is_changed)
 
     def process_batch(self, images_list1, model_type=None, generation_mode=None, aspect_ratio=None,
@@ -494,6 +496,8 @@ class SynVowNanoBanana_TIBatch:
         model, mode, aspect_ratio, image_size, background = _normalize_run_params(
             model_type, aspect_ratio, image_size, background, generation_mode,
         )
+        if mode == "放大":
+            prompt_order, prompts_list = None, None
         prompt_order = _unpack(prompt_order) or "sequential"
         all_lists = _batch_image_lists(images_list1, images_list2, images_list3, images_list4, images_list5)
         batch_size = max(len(lst) for lst in all_lists)
@@ -520,12 +524,9 @@ class SynVowNanoBanana_TIBatch:
             tasks, model, aspect_ratio, image_size, True, api_key,
             background=background, generation_mode=mode,
         )
-        image_list = download_image_tensors(image_urls, tag="NanoBanana")
-        successful = sum(1 for u in image_urls if u)
-        status_str = (
-            f"已完成 {successful}/{batch_size} model={model} mode={mode} aspectRatio={aspect_ratio} size={image_size}"
-            if successful else f"[ERROR] 所有任务失败 model={model} total={batch_size}"
-        )
+        image_list, download_failed = download_image_batch(image_urls, tag="NanoBanana", preserve_alpha=_is_n3(model) and mode == "生成" and background == "transparent")
+        status_str = image_batch_status(image_urls, batch_size, download_failed)
+        status_str += f" model={model} mode={mode} aspectRatio={aspect_ratio} size={image_size}"
         synvow_auth.refresh_balance()
         return (image_list, status_str)
 

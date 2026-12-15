@@ -84,6 +84,9 @@ class PresetGallery:
     def VALIDATE_INPUTS(cls, preset):
         return True if preset in _PROMPT else "未知预设，请在画廊重新选择"
 
+    def check_lazy_status(self, **inputs):
+        return _g._lazy_inputs(**inputs)
+
     def run(self, preset, model_type=None, gpt_style=None, quality=None, resolution=None,
             aspect_ratio=None, transparent=False, seed=0, image_1=None, image_2=None,
             image_3=None, image_4=None, image_5=None, image_6=None, image_7=None, image_8=None):

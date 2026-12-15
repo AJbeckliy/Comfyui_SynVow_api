@@ -291,29 +291,37 @@ function validateForgotForm() {
     );
 }
 
-function saveAuth(data) {
+async function saveAuth(data) {
     const token = data.token || data.access_token;
     const refreshToken = data.refresh_token || data.refreshToken;
     const user = data.user || data.user_info || data.profile || data;
-    if (token) localStorage.setItem("sv_token", token);
+    if (!token || !await saveAuthToFile(token, refreshToken)) return false;
+    localStorage.setItem("sv_token", token);
     if (refreshToken) localStorage.setItem("sv_refresh_token", refreshToken);
+    else localStorage.removeItem("sv_refresh_token");
     localStorage.setItem("sv_user", JSON.stringify(user));
-    if (token) {
-        saveAuthToFile(token, refreshToken);
-        window.synvowRefreshAccount?.();
-    }
+    window.synvowRefreshAccount?.();
+    return true;
 }
 
 async function saveAuthToFile(token, refreshToken) {
     try {
-        await fetch('/sv_api/auth/save-token', {
+        const response = await fetch('/sv_api/auth/save-token', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token, refresh_token: refreshToken || "" })
         });
-    } catch (e) {
-        console.error('[SynVow] saveAuthToFile failed:', e);
+        const result = await response.json();
+        if (response.ok && result.code === 200) {
+            if (result.expires_at) localStorage.setItem("sv_expires_at", String(result.expires_at));
+            else localStorage.removeItem("sv_expires_at");
+            return true;
+        }
+        showToast(result.message || "保存登录凭证失败，请重试", "error");
+    } catch {
+        showToast("保存登录凭证失败，请检查网络后重试", "error");
     }
+    return false;
 }
 
 async function clearAuthFile() {
@@ -343,7 +351,7 @@ async function handleLogin() {
             login_source: "comfyui",
         });
         if (data.code === 200) {
-            saveAuth(data.data);
+            if (!await saveAuth(data.data)) return;
             hideLoginDialog();
         } else {
             showToast(data.message || "登录失败", "error");
@@ -448,7 +456,7 @@ async function handleRegister() {
 
         if (data.code === 200) {
             if (data.data && data.data.token) {
-                saveAuth(data.data);
+                if (!await saveAuth(data.data)) return;
             } else {
                 const loginData = await postJson("/auth/login", {
                     ...authAccountBody(account, registerKind),
@@ -456,7 +464,7 @@ async function handleRegister() {
                     login_source: "comfyui",
                 });
                 if (loginData.code === 200 && loginData.data && loginData.data.token) {
-                    saveAuth(loginData.data);
+                    if (!await saveAuth(loginData.data)) return;
                 } else {
                     showToast("注册成功，请手动登录", "success");
                     hideLoginDialog();
@@ -522,9 +530,13 @@ async function hydrateUserProfile(token) {
 }
 
 async function finishWechatLoginWithToken(token, refreshToken = "") {
+    if (!await saveAuthToFile(token, refreshToken)) {
+        hideWechatDialog();
+        return;
+    }
     localStorage.setItem("sv_token", token);
     if (refreshToken) localStorage.setItem("sv_refresh_token", refreshToken);
-    saveAuthToFile(token, refreshToken);
+    else localStorage.removeItem("sv_refresh_token");
     await hydrateUserProfile(token);
     hideWechatDialog();
     hideLoginDialog();

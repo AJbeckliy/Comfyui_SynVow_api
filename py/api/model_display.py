@@ -26,6 +26,7 @@ MODEL_DISPLAY_NAMES = {
     "gpt-5.6-sol-qy": "PT5.6-sol-企业",
     # 图像 NanoBanana
     "nano-banana-3-wd": "全能N3-稳定",
+    "nano-banana-3-dj": "全能N3-低价",
     "nano-banana-2-2605": "全能N2-低价",
     "nanobanana2.1-dj": "全能N2.1-低价",
     "nanobanana2.1-wd": "全能N2.1-稳定",
@@ -112,4 +113,7 @@ def resolve_model(name, default=""):
 
 def pick_model(name, allowed, default=""):
     model = resolve_model(name, default)
-    return model if model in allowed else default
+    if model in allowed:
+        return model
+    # 文生图和图生图可能共用显示名，优先匹配当前节点支持的模型。
+    return next((key for key in allowed if display_name(key) == name), default)

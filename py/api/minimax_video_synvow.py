@@ -5,6 +5,7 @@ import json
 from . import synvow_auth
 from .model_display import combo_models, pick_model
 from .media_common import (
+    video_download_status,
     download_video,
     is_changed_by_inputs,
     poll_edit_task,
@@ -80,7 +81,7 @@ def _generate(build_body, save_path="", filename=""):
         url = poll_edit_task(api_key, task_id, model, _TAG, consumption_id=consumption_id)
         path = download_video(url, task_id, save_path, prefix="minimax", filename=filename) or ""
         return path, url, json.dumps({
-            "status": "SUCCESS",
+            **video_download_status(path),
             "task_id": task_id,
             "model": model,
             "video_url": url,

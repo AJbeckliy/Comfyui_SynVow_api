@@ -12,7 +12,6 @@ from typing import List, Optional
 import numpy as np
 import requests
 import torch
-import urllib3
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
@@ -23,8 +22,6 @@ from comfy.cli_args import args
 CATEGORY = "💫SynVow_api/Image"
 DEFAULT_PLACEHOLDER_SIZE = (1024, 1024)
 BLACK_PLACEHOLDER_TOKEN = "__SYNVOW_BLACK_PLACEHOLDER__"
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
 
 def _unpack(value):
     return value[0] if isinstance(value, list) and len(value) == 1 else value
@@ -105,7 +102,7 @@ def _download_rgba_from_url(url: str) -> Optional[Image.Image]:
     short = f"...{url[-24:]}" if len(url) > 24 else url
     for attempt in range(3):
         try:
-            response = requests.get(url, timeout=120, verify=False)
+            response = requests.get(url, timeout=120)
             response.raise_for_status()
             rgba = Image.open(io.BytesIO(response.content)).convert("RGBA")
             print(f"[SynVowTransparentSave] URL RGBA 下载成功 ({attempt + 1}/3): {short} {rgba.width}x{rgba.height}")

@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """SynVow 即梦 图像生成"""
-import concurrent.futures
 import random as _random
 import time
 
@@ -9,7 +8,9 @@ import comfy.utils
 from . import synvow_auth
 from .model_display import combo_models, pick_model
 from .media_common import (
-    download_image_tensors,
+    run_media_batch,
+    check_interrupted,
+    download_image_batch,
     is_changed_by_inputs as _is_changed,
     normalize_prompts as _normalize_prompts,
     poll_edit_task,
@@ -99,6 +100,7 @@ def _run_tasks(tasks, model, aspect_ratio, resolution, output_format, api_key, b
     pbar = comfy.utils.ProgressBar(total)
     submitted = []
     for i, (prompt, imgs) in enumerate(tasks):
+        check_interrupted()
         try:
             urls = _upload_tensors(api_key, imgs)
             body = _build_body(model, prompt, aspect_ratio, resolution, urls, output_format, background)
@@ -120,8 +122,7 @@ def _run_tasks(tasks, model, aspect_ratio, resolution, output_format, api_key, b
         pbar.update(1)
         return url
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(total, 1)) as executor:
-        return list(executor.map(_poll_one, submitted))
+    return run_media_batch(_poll_one, submitted)
 
 
 def _pick_group_images(all_lists, index, model=None):
@@ -136,10 +137,21 @@ def _pick_group_images(all_lists, index, model=None):
     return imgs[:_MAX_IMAGES] if model else imgs
 
 
+def _lazy_inputs(model_type, background=None, **kwargs):
+    model = pick_model(_unpack(model_type), _API_MODELS, _DEFAULT_MODEL)
+    if model == _JIMENG_55:
+        if _unpack(background) is None:
+            return ["background"]
+        if _unpack(background) == "transparent":
+            return []
+    return ["output_format"] if "output_format" in kwargs and _unpack(kwargs["output_format"]) is None else []
+
+
 class SynVowJimeng:
     FUNCTION = "generate"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     DESCRIPTION = "SynVow 即梦 文生图/图生图"
 
     @classmethod
@@ -149,8 +161,8 @@ class SynVowJimeng:
                 "model_type": (_MODELS, {"default": _MODELS[0]}),
                 "aspect_ratio": (_ASPECT_RATIOS, {"default": _DEFAULT_RATIO}),
                 "resolution": (_RESOLUTIONS, {"default": _DEFAULT_RESOLUTION}),
-                "output_format": (_OUTPUT_FORMATS, {"default": _DEFAULT_FORMAT}),
-                "background": (_BACKGROUNDS, {"default": _DEFAULT_BACKGROUND}),
+                "output_format": (_OUTPUT_FORMATS, {"default": _DEFAULT_FORMAT, "lazy": True}),
+                "background": (_BACKGROUNDS, {"lazy": True, "default": _DEFAULT_BACKGROUND}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
             "optional": {
@@ -168,7 +180,7 @@ class SynVowJimeng:
                  prompt=None, image1=None, image2=None, image3=None, image4=None,
                  image5=None, image6=None):
         del seed
-        model = _unpack(model_type) or _DEFAULT_MODEL
+        model = pick_model(_unpack(model_type), _API_MODELS, _DEFAULT_MODEL)
         aspect_ratio = _unpack(aspect_ratio) or _DEFAULT_RATIO
         resolution = _unpack(resolution) or _DEFAULT_RESOLUTION
         output_format = _unpack(output_format) or _DEFAULT_FORMAT
@@ -186,7 +198,7 @@ class SynVowJimeng:
             f"已完成 model={model} aspect_ratio={aspect_ratio} size={resolution}"
             if ok else f"[ERROR] 生成失败 model={model}"
         )
-        out = stack_image_tensors(image_urls, tag=_TAG)
+        out = stack_image_tensors(image_urls, tag=_TAG, preserve_alpha=model == _JIMENG_55 and background == "transparent")
         synvow_auth.refresh_balance()
         return (out, status)
 
@@ -195,6 +207,7 @@ class SynVowJimeng_TBatch:
     FUNCTION = "process_batch"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     OUTPUT_IS_LIST = (True, False)
     DESCRIPTION = "SynVow 即梦 提示词批量"
 
@@ -205,8 +218,8 @@ class SynVowJimeng_TBatch:
                 "model_type": (_MODELS, {"default": _MODELS[0]}),
                 "aspect_ratio": (_ASPECT_RATIOS, {"default": _DEFAULT_RATIO}),
                 "resolution": (_RESOLUTIONS, {"default": _DEFAULT_RESOLUTION}),
-                "output_format": (_OUTPUT_FORMATS, {"default": _DEFAULT_FORMAT}),
-                "background": (_BACKGROUNDS, {"default": _DEFAULT_BACKGROUND}),
+                "output_format": (_OUTPUT_FORMATS, {"default": _DEFAULT_FORMAT, "lazy": True}),
+                "background": (_BACKGROUNDS, {"lazy": True, "default": _DEFAULT_BACKGROUND}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
             "optional": {
@@ -224,7 +237,7 @@ class SynVowJimeng_TBatch:
                       prompts_list=None, image1=None, image2=None, image3=None, image4=None,
                       image5=None, image6=None):
         del seed
-        model = _unpack(model_type) or _DEFAULT_MODEL
+        model = pick_model(_unpack(model_type), _API_MODELS, _DEFAULT_MODEL)
         aspect_ratio = _unpack(aspect_ratio) or _DEFAULT_RATIO
         resolution = _unpack(resolution) or _DEFAULT_RESOLUTION
         output_format = _unpack(output_format) or _DEFAULT_FORMAT
@@ -238,13 +251,15 @@ class SynVowJimeng_TBatch:
         tasks = [(p, imgs) for p in prompts]
         print(f"[{_TAG} TBatch] {len(tasks)} 条 prompt, model={model}")
         image_urls = _run_tasks(tasks, model, aspect_ratio, resolution, output_format, api_key, background)
-        image_list = download_image_tensors(image_urls, tag=_TAG)
-        ok = sum(1 for u in image_urls if u)
+        image_list, download_failed = download_image_batch(image_urls, tag=_TAG, preserve_alpha=model == _JIMENG_55 and background == "transparent")
+        ok = sum(1 for u in image_urls if u) - download_failed
         status = (
             f"已完成 {ok}/{len(tasks)} model={model} aspect_ratio={aspect_ratio} size={resolution}"
             if ok else f"[ERROR] 所有任务失败 model={model} total={len(tasks)}"
         )
         synvow_auth.refresh_balance()
+        if download_failed:
+            status += f" 下载失败 {download_failed} 张"
         return (image_list, status)
 
 
@@ -252,6 +267,7 @@ class SynVowJimeng_IBatch:
     FUNCTION = "process_batch"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     OUTPUT_IS_LIST = (True, False)
     DESCRIPTION = "SynVow 即梦 图像批量"
 
@@ -263,8 +279,8 @@ class SynVowJimeng_IBatch:
                 "model_type": (_MODELS, {"default": _MODELS[0]}),
                 "aspect_ratio": (_ASPECT_RATIOS, {"default": _DEFAULT_RATIO}),
                 "resolution": (_RESOLUTIONS, {"default": _DEFAULT_RESOLUTION}),
-                "output_format": (_OUTPUT_FORMATS, {"default": _DEFAULT_FORMAT}),
-                "background": (_BACKGROUNDS, {"default": _DEFAULT_BACKGROUND}),
+                "output_format": (_OUTPUT_FORMATS, {"default": _DEFAULT_FORMAT, "lazy": True}),
+                "background": (_BACKGROUNDS, {"lazy": True, "default": _DEFAULT_BACKGROUND}),
                 "prompt": ("STRING", {"multiline": True, "default": ""}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
@@ -284,7 +300,7 @@ class SynVowJimeng_IBatch:
                       output_format=None, background=None, prompt=None, seed=None,
                       images_list2=None, images_list3=None, images_list4=None, images_list5=None):
         del seed
-        model = _unpack(model_type) or _DEFAULT_MODEL
+        model = pick_model(_unpack(model_type), _API_MODELS, _DEFAULT_MODEL)
         aspect_ratio = _unpack(aspect_ratio) or _DEFAULT_RATIO
         resolution = _unpack(resolution) or _DEFAULT_RESOLUTION
         output_format = _unpack(output_format) or _DEFAULT_FORMAT
@@ -303,13 +319,15 @@ class SynVowJimeng_IBatch:
         tasks = [(p, _pick_group_images(all_lists, i, model)) for i in range(batch_size)]
         print(f"[{_TAG} IBatch] {batch_size} 组图, model={model}")
         image_urls = _run_tasks(tasks, model, aspect_ratio, resolution, output_format, api_key, background)
-        image_list = download_image_tensors(image_urls, tag=_TAG)
-        ok = sum(1 for u in image_urls if u)
+        image_list, download_failed = download_image_batch(image_urls, tag=_TAG, preserve_alpha=model == _JIMENG_55 and background == "transparent")
+        ok = sum(1 for u in image_urls if u) - download_failed
         status = (
             f"已完成 {ok}/{batch_size} model={model} aspect_ratio={aspect_ratio} size={resolution}"
             if ok else f"[ERROR] 所有任务失败 model={model} total={batch_size}"
         )
         synvow_auth.refresh_balance()
+        if download_failed:
+            status += f" 下载失败 {download_failed} 张"
         return (image_list, status)
 
 
@@ -317,6 +335,7 @@ class SynVowJimeng_TIBatch:
     FUNCTION = "process_batch"
     CATEGORY = "💫SynVow_api/api/图像"
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     OUTPUT_IS_LIST = (True, False)
     DESCRIPTION = "SynVow 即梦 双批量"
 
@@ -328,8 +347,8 @@ class SynVowJimeng_TIBatch:
                 "model_type": (_MODELS, {"default": _MODELS[0]}),
                 "aspect_ratio": (_ASPECT_RATIOS, {"default": _DEFAULT_RATIO}),
                 "resolution": (_RESOLUTIONS, {"default": _DEFAULT_RESOLUTION}),
-                "output_format": (_OUTPUT_FORMATS, {"default": _DEFAULT_FORMAT}),
-                "background": (_BACKGROUNDS, {"default": _DEFAULT_BACKGROUND}),
+                "output_format": (_OUTPUT_FORMATS, {"default": _DEFAULT_FORMAT, "lazy": True}),
+                "background": (_BACKGROUNDS, {"lazy": True, "default": _DEFAULT_BACKGROUND}),
                 "prompt_order": (["sequential", "reverse", "random"], {"default": "sequential"}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
@@ -351,7 +370,7 @@ class SynVowJimeng_TIBatch:
                       prompts_list=None, images_list2=None, images_list3=None,
                       images_list4=None, images_list5=None):
         del seed
-        model = _unpack(model_type) or _DEFAULT_MODEL
+        model = pick_model(_unpack(model_type), _API_MODELS, _DEFAULT_MODEL)
         aspect_ratio = _unpack(aspect_ratio) or _DEFAULT_RATIO
         resolution = _unpack(resolution) or _DEFAULT_RESOLUTION
         output_format = _unpack(output_format) or _DEFAULT_FORMAT
@@ -377,13 +396,15 @@ class SynVowJimeng_TIBatch:
         print(f"[{_TAG} TIBatch] {batch_size} 组图, {count} 条 prompt, order={prompt_order}, model={model}")
         tasks = [(assigned[i], _pick_group_images(all_lists, i, model)) for i in range(batch_size)]
         image_urls = _run_tasks(tasks, model, aspect_ratio, resolution, output_format, api_key, background)
-        image_list = download_image_tensors(image_urls, tag=_TAG)
-        ok = sum(1 for u in image_urls if u)
+        image_list, download_failed = download_image_batch(image_urls, tag=_TAG, preserve_alpha=model == _JIMENG_55 and background == "transparent")
+        ok = sum(1 for u in image_urls if u) - download_failed
         status = (
             f"已完成 {ok}/{batch_size} model={model} aspect_ratio={aspect_ratio} size={resolution}"
             if ok else f"[ERROR] 所有任务失败 model={model} total={batch_size}"
         )
         synvow_auth.refresh_balance()
+        if download_failed:
+            status += f" 下载失败 {download_failed} 张"
         return (image_list, status)
 
 

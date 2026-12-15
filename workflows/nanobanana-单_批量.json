@@ -2063,9 +2063,11 @@
         "Node name for S&R": "SynVowNanoBanana"
       },
       "widgets_values": [
-        "nanobanana2-qy",
+        "全能N2-企业",
+        "生成",
         "9:16",
         "2K",
+        "auto",
         0,
         "randomize",
         ""
@@ -2172,9 +2174,11 @@
         "Node name for S&R": "SynVowNanoBanana"
       },
       "widgets_values": [
-        "nanobanana2-qy",
+        "全能N2-企业",
+        "生成",
         "9:16",
         "2K",
+        "auto",
         0,
         "randomize",
         ""
@@ -2279,9 +2283,11 @@
         "Node name for S&R": "SynVowNanoBanana_TBatch"
       },
       "widgets_values": [
-        "nanobanana2-qy",
+        "全能N2-企业",
+        "生成",
         "9:16",
         "2K",
+        "auto",
         0,
         "randomize"
       ]
@@ -2362,12 +2368,14 @@
         "Node name for S&R": "SynVowNanoBanana_IBatch"
       },
       "widgets_values": [
-        "nanobanana2-qy",
+        "全能N2-企业",
+        "生成",
         "9:16",
         "2K",
-        "",
+        "auto",
         0,
-        "randomize"
+        "randomize",
+        ""
       ]
     },
     {
@@ -2431,7 +2439,7 @@
           ]
         },
         {
-          "name": "image_urls",
+          "name": "status",
           "type": "STRING",
           "links": [
             74
@@ -2444,12 +2452,14 @@
         "Node name for S&R": "SynVowNanoBanana_TIBatch"
       },
       "widgets_values": [
-        "nanobanana2-qy",
+        "全能N2-企业",
+        "生成",
         "9:16",
         "2K",
-        "sequential",
+        "auto",
         0,
-        "randomize"
+        "randomize",
+        "sequential"
       ]
     }
   ],

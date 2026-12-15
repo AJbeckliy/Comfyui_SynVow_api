@@ -9,11 +9,8 @@ import torch.nn.functional as F
 
 from . import synvow_auth
 from .gpt_image_2_synvow import (
-    _ASPECTS,
-    _DEFAULT_GPT_IMAGE_COMBO,
-    _MODEL_TYPE_OPTIONS,
-    _QUALITIES_EXT,
-    _STYLES,
+    _lazy_inputs,
+    _param_inputs,
     _is_changed,
     _prep_model,
     _run_tasks,
@@ -261,7 +258,6 @@ def _enhance_prompt_with_llm(
         headers=synvow_auth.make_api_headers(api_key),
         json=payload,
         timeout=(30, 600),
-        verify=False,
     )
     if response.status_code != 200:
         raise RuntimeError(f"HTTP {response.status_code}: {response.text[:500]}")
@@ -422,15 +418,7 @@ class SynVowGptImage2ProductStudio:
             "required": {
                 "image": ("IMAGE",),
                 "mode": (MODES, {"default": MODE_PRODUCT_REFINE}),
-                "model_type": (
-                    _MODEL_TYPE_OPTIONS,
-                    {"default": _DEFAULT_GPT_IMAGE_COMBO},
-                ),
-                "gpt_style": (_STYLES, {"default": "sunburst"}),
-                "quality": (_QUALITIES_EXT, {"default": "auto"}),
-                "resolution": (["1K", "2K", "4K"], {"default": "1K"}),
-                "aspect_ratio": (_ASPECTS, {"default": "auto"}),
-                "transparent": ("BOOLEAN", {"default": False}),
+                **_param_inputs(aspect_default="auto"),
                 "seed": (
                     "INT",
                     {
@@ -443,8 +431,8 @@ class SynVowGptImage2ProductStudio:
                 "llm_model": _llm_model_input(),
             },
             "optional": {
-                "reference_image": ("IMAGE",),
-                "mask": ("MASK",),
+                "reference_image": ("IMAGE", {"lazy": True}),
+                "mask": ("MASK", {"lazy": True}),
                 "extra_instructions": (
                     "STRING",
                     {
@@ -460,6 +448,15 @@ class SynVowGptImage2ProductStudio:
     RETURN_NAMES = ("images", "final_prompt", "status")
 
     IS_CHANGED = staticmethod(_is_changed)
+
+    def check_lazy_status(self, mode, **inputs):
+        active = _lazy_inputs(**inputs)
+        mode = str(_unpack(mode) or MODE_PRODUCT_REFINE).strip()
+        if mode != MODE_OBJECT_REMOVE and "reference_image" in inputs and _unpack(inputs["reference_image"]) is None:
+            active.append("reference_image")
+        if mode in (MODE_OBJECT_REMOVE, MODE_ADD_LIGHT_EFFECT) and "mask" in inputs and _unpack(inputs["mask"]) is None:
+            active.append("mask")
+        return active
 
     def generate(
         self,
@@ -490,7 +487,7 @@ class SynVowGptImage2ProductStudio:
         transparent = bool(_unpack(transparent))
         seed = int(_unpack(seed) or 0)
         llm_model = resolve_model(_unpack(llm_model) or _DEFAULT_LLM_MODEL)
-        reference_image = _unpack(reference_image)
+        reference_image = None if mode == MODE_OBJECT_REMOVE else _unpack(reference_image)
         outpaint_coverage = None
         if mode == MODE_OUTPAINT:
             mask_guide, outpaint_coverage = _make_boundary_white_mask(image)

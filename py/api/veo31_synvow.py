@@ -7,8 +7,8 @@ import json
 from . import synvow_auth
 from .model_display import combo_models, pick_model
 from .media_common import (
+    video_download_status,
     download_video,
-    extract_result_url,
     is_changed_by_inputs,
     poll_edit_task,
     submit_edit_async,
@@ -68,10 +68,6 @@ def _check_failed(inner):
     return False, status
 
 
-def _pick_url(inner, data):
-    return extract_result_url(inner) or extract_result_url(data)
-
-
 def _run_once(api_key, prompt, model, aspect_ratio, duration, image_tensors, save_path="", filename=""):
     image_urls = [upload_image(api_key, t) for t in (image_tensors or []) if t is not None][:_MAX_IMAGES]
     body = _build_body(prompt, model, aspect_ratio, duration, image_urls)
@@ -79,7 +75,7 @@ def _run_once(api_key, prompt, model, aspect_ratio, duration, image_tensors, sav
     task_id, consumption_id = submit_edit_async(api_key, body, _TAG)
     url = poll_edit_task(
         api_key, task_id, used_model, _TAG, consumption_id=consumption_id,
-        check_success=_check_success, check_failed=_check_failed, pick_url=_pick_url,
+        check_success=_check_success, check_failed=_check_failed,
     )
     path = download_video(url, task_id, save_path, prefix="veo31", filename=filename) or ""
     return path, url, task_id, used_model
@@ -124,7 +120,7 @@ class SynVowVeo31:
                 api_key, prompt, model, aspect_ratio, duration, tensors, save_path, filename,
             )
             info = json.dumps({
-                "status": "SUCCESS", "task_id": task_id,
+                **video_download_status(path), "task_id": task_id,
                 "model": used_model, "video_url": url, "video_path": path,
                 "quality": _QUALITY, "seed": seed,
             }, ensure_ascii=False)

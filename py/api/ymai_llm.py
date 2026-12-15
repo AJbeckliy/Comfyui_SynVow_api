@@ -147,7 +147,7 @@ def post_chat_completion(payload: Dict[str, Any], timeout: int = 180, *, max_att
     for attempt in range(max_attempts):
         if attempt:
             time.sleep(min(2 ** attempt, 5))
-        response = requests.post(url, headers=headers, json=payload, timeout=timeout, verify=False)
+        response = requests.post(url, headers=headers, json=payload, timeout=timeout)
         try:
             data = response.json()
         except ValueError as exc:

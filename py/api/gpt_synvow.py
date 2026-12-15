@@ -2,11 +2,10 @@
 SynVow GPT API node - Chat
 """
 
-import concurrent.futures
 import requests as _requests
 
 from . import synvow_auth
-from .media_common import upload_image as _upload_image, DIRECT_API_BASE
+from .media_common import check_interrupted, run_media_batch, upload_image as _upload_image, DIRECT_API_BASE
 from .model_display import combo_models, resolve_model
 
 GPT_API_MODELS = [
@@ -74,7 +73,8 @@ class SynVowGPTAPI:
         headers = synvow_auth.make_api_headers(api_key)
         url = f"{DIRECT_API_BASE}/api/models/completions"
         print(f"[GPT] {model_name} 模型正在生成...")
-        res = _requests.post(url, headers=headers, json=request_body, timeout=600, verify=False)
+        check_interrupted()
+        res = _requests.post(url, headers=headers, json=request_body, timeout=600)
         if res.status_code != 200:
             raise RuntimeError(f"HTTP {res.status_code}: {res.text[:200]}")
         response_data = res.json()
@@ -94,20 +94,12 @@ class SynVowGPTAPI:
         single_imgs = [img for img in [image_1, image_2, image_3, image_4, image_5,
                                        image_6, image_7, image_8, image_9, image_10]
                        if img is not None]
-        task_inputs = [single_imgs] if single_imgs else [[]]
-
-        outputs = [None] * len(task_inputs)
         try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=max(len(task_inputs), 1)) as executor:
-                future_map = {
-                    executor.submit(self._request_single, imgs, model_name, user_prompt, seed, api_key): i
-                    for i, imgs in enumerate(task_inputs)
-                }
-                for future in concurrent.futures.as_completed(future_map):
-                    outputs[future_map[future]] = future.result()
-            return (outputs,)
+            result = self._request_single(single_imgs, model_name, user_prompt, seed, api_key)
+            return ([result],)
         finally:
             synvow_auth.refresh_balance()
+
 
 
 class SynVowGPTAPI_TBatch:
@@ -160,19 +152,16 @@ class SynVowGPTAPI_TBatch:
         if not prompts:
             prompts = [""]
         print(f"[GPT TBatch] {len(prompts)} 条 prompt, model={model_name}")
-        outputs = [None] * len(prompts)
         single = SynVowGPTAPI()
+
+        def request(prompt):
+            return single._request_single(imgs, model_name, prompt, seed_val, api_key)
+
         try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=max(len(prompts), 1)) as executor:
-                future_map = {
-                    executor.submit(single._request_single, imgs, model_name, p, seed_val, api_key): i
-                    for i, p in enumerate(prompts)
-                }
-                for future in concurrent.futures.as_completed(future_map):
-                    outputs[future_map[future]] = future.result()
-            return (outputs,)
+            return (run_media_batch(request, prompts),)
         finally:
             synvow_auth.refresh_balance()
+
 
 
 NODE_CLASS_MAPPINGS = {

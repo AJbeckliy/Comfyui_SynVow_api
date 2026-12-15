@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 """SynVow 悠船 (Midjourney) 图像生成"""
-import concurrent.futures
 import time
 
 import comfy.utils
 
 from . import synvow_auth
 from .media_common import (
+    run_media_batch,
+    check_interrupted,
     extract_result_urls,
     is_changed_by_inputs as _is_changed,
     poll_edit_task,
@@ -89,21 +90,11 @@ def _build_body(model, prompt, size, version, quality, stylize, chaos, weird, sp
 
 
 def _poll_task(api_key, task_id, model, consumption_id=""):
-    def pick_urls(inner, data):
-        found = extract_result_urls(inner) or extract_result_urls(data)
-        return found or None
-
-    result = poll_edit_task(
+    return poll_edit_task(
         api_key, task_id, model, _TAG,
         consumption_id=consumption_id, timeout=_POLL_TIMEOUT, fail_soft=True,
-        extra_body={"response": "url"},
-        pick_url=pick_urls,
-    )
-    if not result:
-        return []
-    if isinstance(result, list):
-        return result
-    return [result]
+        pick_url=extract_result_urls,
+    ) or []
 
 
 def _validate(model, prompt, image_urls):
@@ -124,6 +115,7 @@ def _run_tasks(tasks, model, size, version, quality, stylize, chaos, weird, spee
     pbar = comfy.utils.ProgressBar(total)
     submitted = []
     for i, (prompt, imgs) in enumerate(tasks):
+        check_interrupted()
         try:
             limit = _image_limit(model)
             urls = [_upload_image(api_key, t) for t in (imgs or []) if t is not None][:limit]
@@ -150,8 +142,7 @@ def _run_tasks(tasks, model, size, version, quality, stylize, chaos, weird, spee
         pbar.update(1)
         return urls
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(total, 1)) as executor:
-        results = list(executor.map(_poll_one, submitted))
+    results = run_media_batch(_poll_one, submitted)
     image_urls = []
     for urls in results:
         if urls:

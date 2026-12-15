@@ -6,7 +6,6 @@ Returns original image URLs so transparent PNGs can be saved directly with
 their alpha channel.
 """
 
-import concurrent.futures
 import re
 import threading
 import time
@@ -16,18 +15,16 @@ import requests
 
 from . import synvow_auth
 from .gpt_image_2_synvow import (
-    _ASPECTS,
-    _DEFAULT_GPT_IMAGE_COMBO,
-    _MODEL_TYPE_OPTIONS,
-    _NEW_MODELS,
-    _QUALITIES_EXT,
-    _STYLES,
+    _family,
+    _shows_transparent,
+    _lazy_inputs,
+    _param_inputs,
     _build_payload,
     _is_changed,
     _prep_model,
     _unpack,
 )
-from .media_common import EDIT_POLL_URL, EDIT_SUBMIT_URL, extract_result_urls
+from .media_common import EDIT_SUBMIT_URL, check_interrupted, poll_edit_task, run_media_batch, submission_ids
 
 
 CATEGORY = "💫SynVow_api/api/图像"
@@ -48,11 +45,7 @@ def request_alpha_cancel():
 def _raise_if_alpha_cancelled():
     if _ALPHA_CANCEL_EVENT.is_set():
         raise AlphaPollingCancelled("已取消 GPT-Image-2 Alpha 轮询。")
-    try:
-        import comfy.model_management as mm
-        mm.throw_exception_if_processing_interrupted()
-    except AlphaPollingCancelled:
-        raise
+    check_interrupted()
 
 
 def _sleep_interruptible(seconds):
@@ -63,66 +56,15 @@ def _sleep_interruptible(seconds):
     _raise_if_alpha_cancelled()
 
 
-def _poll_alpha_task(task_id, consumption_id, headers, poll_url, model):
-    poll_body = {"task_id": task_id, "model": model}
-    if consumption_id is not None:
-        poll_body["consumption_id"] = consumption_id
-    timeout_total = 1800
-    interval = 5
-    start_time = time.time()
-    consecutive_errors = 0
-    while True:
-        _sleep_interruptible(interval)
-        elapsed = int(time.time() - start_time)
-        if elapsed >= timeout_total:
-            print(f"[GPT-Image-2 Alpha] 超时: ...{task_id[-8:]} ({elapsed}s)")
-            return None
-        try:
-            _raise_if_alpha_cancelled()
-            poll_res = requests.post(poll_url, headers=headers, json=poll_body, timeout=30, verify=False)
-            _raise_if_alpha_cancelled()
-            poll_res.raise_for_status()
-            poll_json = poll_res.json()
-            consecutive_errors = 0
-            data_field = poll_json.get("data", poll_json) if isinstance(poll_json, dict) else poll_json
-            # 2607 用 state，其余模型用 status
-            status = ""
-            if isinstance(data_field, dict):
-                status = data_field.get("state") or data_field.get("status") or ""
-            print(f"[GPT-Image-2 Alpha] ...{task_id[-8:]} status={status} ({elapsed}s)")
-            if status in ("SUCCESS", "success", "succeeded", "completed", "done", "finished"):
-                return poll_json
-            if status in ("FAILURE", "failed", "error", "EXCEPTION"):
-                msg = "任务失败"
-                if isinstance(data_field, dict):
-                    msg = data_field.get("error") or data_field.get("fail_reason", "任务失败")
-                print(f"[GPT-Image-2 Alpha] 失败: ...{task_id[-8:]} {msg}")
-                return None
-        except AlphaPollingCancelled:
-            raise
-        except Exception as exc:
-            consecutive_errors += 1
-            print(f"[GPT-Image-2 Alpha] 轮询异常({consecutive_errors}/12): ...{task_id[-8:]} {exc}")
-            if consecutive_errors >= 12:
-                print(f"[GPT-Image-2 Alpha] 连续轮询异常过多，放弃: ...{task_id[-8:]}")
-                return None
-
-
-def _is_retryable_submit_error(exc):
-    text = str(exc or "").lower()
-    retry_markers = (
-        "excessive system load",
-        "too many requests",
-        "rate limit",
-        "timeout",
-        "temporarily",
-        "http 429",
-        "http 500",
-        "http 502",
-        "http 503",
-        "http 504",
+def _poll_alpha_task(task_id, consumption_id, api_key, model):
+    return poll_edit_task(
+        api_key, task_id, model, "GPT-Image-2 Alpha", consumption_id=consumption_id,
+        timeout=1800, wait_fn=_sleep_interruptible,
     )
-    return any(marker in text for marker in retry_markers)
+
+
+class AlphaRateLimited(RuntimeError):
+    pass
 
 
 def _response_error_text(response, limit=800):
@@ -135,13 +77,13 @@ def _response_error_text(response, limit=800):
 
 
 def _post_generation_payload(api_url, headers, payload):
+    _raise_if_alpha_cancelled()
     return requests.post(
         api_url,
         headers=headers,
         json=payload,
         params={"async": "true"},
         timeout=120,
-        verify=False,
     )
 
 
@@ -151,55 +93,34 @@ def _submit_alpha_task(payload, headers, api_url):
     img_count = len(payload.get(img_key, []))
     print(f"[GPT-Image-2 Alpha] 提交: model={model} images={img_count}")
     response = _post_generation_payload(api_url, headers, payload)
+    if response.status_code == 429:
+        raise AlphaRateLimited("HTTP 429")
     if response.status_code >= 400:
         raise RuntimeError(f"提交失败 HTTP {response.status_code}: {_response_error_text(response)}")
-
-    data = response.json() if isinstance(response.json(), dict) else {}
-    data_field = data.get("data")
-    data_item = (
-        data_field[0] if isinstance(data_field, list) and data_field else None
-    ) or (data_field if isinstance(data_field, dict) else {})
-    source_data = data_item.get("sourceData") or {}
-    source_inner = source_data.get("data")
-    source_item = source_inner[0] if isinstance(source_inner, list) and source_inner else {}
-    task_id = (
-        data.get("task_id")
-        or data_item.get("task_id")
-        or source_item.get("task_id")
-        or source_data.get("task_id")
-    )
-    consumption_id = data.get("consumption_id") or data_item.get("consumption_id")
-    if not task_id:
-        raise RuntimeError(f"提交失败，无 task_id: {str(data)[:200]}")
+    data = response.json()
+    task_id, consumption_id = submission_ids(data)
     print(f"[GPT-Image-2 Alpha] task_id=...{task_id[-8:]}")
     return task_id, consumption_id
 
 
 def _submit_alpha_task_with_retry(payload, headers, api_url):
-    last_exc = None
     for attempt in range(1, SUBMIT_RETRY_ATTEMPTS + 1):
         _raise_if_alpha_cancelled()
         try:
             return _submit_alpha_task(payload, headers, api_url)
-        except Exception as exc:
-            last_exc = exc
-            if attempt >= SUBMIT_RETRY_ATTEMPTS or not _is_retryable_submit_error(exc):
+        except AlphaRateLimited:
+            if attempt == SUBMIT_RETRY_ATTEMPTS:
                 raise
-            wait_seconds = 4 * attempt
-            print(
-                f"[GPT-Image-2 Alpha] 提交遇到临时负载/限流，{wait_seconds}s 后重试 "
-                f"({attempt}/{SUBMIT_RETRY_ATTEMPTS}): {exc}"
-            )
-            _sleep_interruptible(wait_seconds)
-    raise last_exc
+            _sleep_interruptible(4 * attempt)
 
 
 def _apply_background_mode(payload, model, transparent):
+    if not _shows_transparent(_family(model)):
+        return "auto"
     mode = "transparent" if transparent else "opaque"
     payload["background"] = mode
     payload["output_format"] = "png"
-    if model not in _NEW_MODELS:
-        payload["transparentBackground"] = bool(transparent)
+    payload["transparentBackground"] = bool(transparent)
     return mode
 
 
@@ -297,7 +218,7 @@ def _run_tasks_with_background(
             return None
         task_id, consumption_id, task_model = item
         try:
-            return _poll_alpha_task(task_id, consumption_id, headers, EDIT_POLL_URL, task_model)
+            return _poll_alpha_task(task_id, consumption_id, api_key, task_model)
         except AlphaPollingCancelled:
             raise
         except Exception as exc:
@@ -306,45 +227,22 @@ def _run_tasks_with_background(
         finally:
             pbar.update(1)
 
-    worker_count = min(max(total, 1), POLL_WORKER_LIMIT)
-    with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as executor:
-        poll_results = list(executor.map(_poll_one, submitted))
-
-    image_urls = []
-    for index, result in enumerate(poll_results):
-        if result is not None:
-            urls = extract_result_urls(result)
-            if urls:
-                image_urls.append(urls[0])
-                if len(urls) > 1:
-                    print(f"[GPT-Image-2 Alpha] [{index + 1}/{total}] 返回多张图片，仅保留第一张以维持批次槽位")
-            else:
-                print(f"[GPT-Image-2 Alpha] [{index + 1}/{total}] 任务完成但未解析到图片URL: {str(result)[:500]}")
-                image_urls.append(None)
-        else:
-            image_urls.append(None)
-    return image_urls
+    # 分层节点每个任务仅保留第一张图，确保结果与图层位置一致。
+    return run_media_batch(_poll_one, submitted, limit=POLL_WORKER_LIMIT)
 
 
 class SynVowGptImage2Alpha_TBatch:
     FUNCTION = "process_batch"
     CATEGORY = CATEGORY
     INPUT_IS_LIST = True
+    check_lazy_status = staticmethod(_lazy_inputs)
     OUTPUT_IS_LIST = (False, False)
     DESCRIPTION = "批量生成原始RGBA图片URL；单个任务失败时保留槽位并交由透明PNG保存节点生成黑图占位。"
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
-            "required": {
-                "model_type": (_MODEL_TYPE_OPTIONS, {"default": _DEFAULT_GPT_IMAGE_COMBO}),
-                "gpt_style": (_STYLES, {"default": "sunburst"}),
-                "quality": (_QUALITIES_EXT, {"default": "auto"}),
-                "resolution": (["1K", "2K", "4K"], {"default": "1K"}),
-                "aspect_ratio": (_ASPECTS, {"default": "1:1"}),
-                "transparent": ("BOOLEAN", {"default": True}),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
-            },
+            "required": _param_inputs(transparent_default=True),
             "optional": {
                 "prompts_list": ("STRING", {"forceInput": True}),
                 "image1": ("IMAGE",),
@@ -407,17 +305,19 @@ class SynVowGptImage2Alpha_TBatch:
         if requested_aspect != "auto" and images and str(model).startswith("gpt-image-2.5") and "-gf" not in str(model) and "-wd" not in str(model):
             size = _reference_custom_size(images[0], size)
 
+        supports_background = _shows_transparent(_family(model))
+        transparent = supports_background and transparent
         api_key = synvow_auth.read_api_key()
         headers = synvow_auth.make_api_headers(api_key)
         prompts = prompts_list if isinstance(prompts_list, list) else ([prompts_list] if prompts_list else [""])
         prompts = [prompt for prompt in prompts if prompt is not None] or [""]
-        background_layer_count = sum(_is_background_layer_prompt(prompt) for prompt in prompts)
+        background_layer_count = sum(_is_background_layer_prompt(prompt) for prompt in prompts) if transparent else 0
         tasks = []
         for prompt in prompts:
             task_transparent = False if transparent and _is_background_layer_prompt(prompt) else transparent
             tasks.append((prompt, images, task_transparent))
 
-        background_mode = "transparent" if transparent else "opaque"
+        background_mode = ("transparent" if transparent else "opaque") if supports_background else "auto"
         print(f"[GPT-Image-2 Alpha TBatch] {len(tasks)} 条 prompt, model={model}, background={background_mode}")
         try:
             image_urls = _run_tasks_with_background(

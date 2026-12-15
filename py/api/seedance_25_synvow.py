@@ -5,6 +5,7 @@ import json
 from . import synvow_auth
 from .model_display import combo_models, pick_model
 from .media_common import (
+    video_download_status,
     download_video,
     is_changed_by_inputs,
     poll_edit_task,
@@ -84,11 +85,16 @@ class SynVowSeedance25:
                 "ratio": (_RATIOS, {"default": "adaptive"}),
                 "duration": (_DURATIONS, {"default": "5"}),
                 "resolution": (_RESOLUTIONS, {"default": "720p"}),
-                "generate_audio": ("BOOLEAN", {"default": True}),
+                "generate_audio": ("BOOLEAN", {"lazy": True, "default": True}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
             "optional": optional,
         }
+
+    def check_lazy_status(self, model, generate_audio=None, **kwargs):
+        if pick_model(model, _API_MODELS, _DEFAULT_MODEL) == _DJ_MODEL:
+            return []
+        return ["generate_audio"] if generate_audio is None else []
 
     def generate_video(self, prompt, model, ratio, duration, resolution, generate_audio=True, seed=0, **kwargs):
         api_key = synvow_auth.read_api_key()
@@ -110,7 +116,7 @@ class SynVowSeedance25:
                 filename=kwargs.get("filename") or "",
             ) or ""
             info = json.dumps({
-                "status": "SUCCESS",
+                **video_download_status(path),
                 "task_id": task_id,
                 "model": used_model,
                 "video_url": url,

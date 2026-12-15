@@ -5,14 +5,11 @@ SynVow GPT-Image-2 Prompt Optimizer 节点 V1.5 — 双LLM Schema流程
 import json
 import pathlib
 import requests
-import urllib3
 
 from . import synvow_auth
 from .gemini_synvow import GEMINI_MODEL_OPTIONS
 from .gpt_synvow import DEFAULT_GPT_MODEL, GPT_MODEL_OPTIONS
 from .model_display import resolve_model
-
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 _CHAT_URL = f"{synvow_auth.DIRECT_API_BASE}/api/models/completions"
 
@@ -55,7 +52,7 @@ def _chat(headers, model, system_prompt, user_message):
         "stream": False,
     }
     print(f"[GPTImage2Optimizer] {model} 模型正在生成...")
-    res = requests.post(_CHAT_URL, headers=headers, json=payload, timeout=(30, 600), verify=False)
+    res = requests.post(_CHAT_URL, headers=headers, json=payload, timeout=(30, 600))
     try:
         res.raise_for_status()
     except requests.exceptions.HTTPError as e:

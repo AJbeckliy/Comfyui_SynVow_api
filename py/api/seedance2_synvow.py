@@ -7,6 +7,7 @@ import json
 from . import synvow_auth
 from .model_display import combo_models, pick_model
 from .media_common import (
+    video_download_status,
     download_video,
     is_changed_by_inputs,
     poll_edit_task,
@@ -119,7 +120,7 @@ class SynVowSeedance:
                 "ratio": (_RATIOS, {"default": "adaptive"}),
                 "duration": (_DURATIONS, {"default": "5"}),
                 "resolution": (_RESOLUTIONS, {"default": "720p"}),
-                "with_audio": ("BOOLEAN", {"default": True}),
+                "with_audio": ("BOOLEAN", {"lazy": True, "default": True}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
             "optional": {
@@ -132,6 +133,11 @@ class SynVowSeedance:
                 "save_path": ("STRING", {"multiline": False, "default": ""}),
             },
         }
+
+    def check_lazy_status(self, model, with_audio=None, **kwargs):
+        if pick_model(model, _API_MODELS, _DEFAULT_MODEL) == _DJ_MODEL:
+            return []
+        return ["with_audio"] if with_audio is None else []
 
     def generate_video(self, prompt, model, ratio, duration, resolution, with_audio, seed=0,
                        image_1=None, image_2=None, image_3=None, image_4=None,
@@ -146,7 +152,7 @@ class SynVowSeedance:
                 tensors, video_path, audio_path, save_path, filename,
             )
             info = json.dumps({
-                "status": "SUCCESS", "task_id": task_id,
+                **video_download_status(path), "task_id": task_id,
                 "model": used_model, "video_url": url, "video_path": path, "seed": seed,
             }, ensure_ascii=False)
             return (path, url, info)

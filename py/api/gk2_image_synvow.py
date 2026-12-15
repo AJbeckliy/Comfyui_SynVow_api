@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """SynVow GK2.0 图像生成"""
-import concurrent.futures
 import random as _random
 import time
 
@@ -8,7 +7,9 @@ import comfy.utils
 
 from . import synvow_auth
 from .media_common import (
-    download_image_tensors,
+    run_media_batch,
+    check_interrupted,
+    download_image_batch,
     is_changed_by_inputs as _is_changed,
     normalize_prompts as _normalize_prompts,
     poll_edit_task,
@@ -63,6 +64,7 @@ def _run_tasks(tasks, aspect_ratio, resolution, api_key):
     pbar = comfy.utils.ProgressBar(total)
     submitted = []
     for i, (prompt, imgs) in enumerate(tasks):
+        check_interrupted()
         try:
             urls = [_upload_image(api_key, t) for t in (imgs or []) if t is not None][:_MAX_IMAGES]
             body = _build_body(prompt, aspect_ratio, resolution, urls)
@@ -87,8 +89,7 @@ def _run_tasks(tasks, aspect_ratio, resolution, api_key):
         pbar.update(1)
         return url
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(total, 1)) as executor:
-        return list(executor.map(_poll_one, submitted))
+    return run_media_batch(_poll_one, submitted)
 
 
 def _list_tensors(images_list):
@@ -182,10 +183,12 @@ class SynVowGkImage20_TBatch:
         tasks = [(p, imgs) for p in prompts]
         print(f"[{_TAG} TBatch] {len(tasks)} 条 prompt")
         image_urls = _run_tasks(tasks, aspect_ratio, resolution, api_key)
-        image_list = download_image_tensors(image_urls, tag=_TAG)
-        ok = sum(1 for u in image_urls if u)
+        image_list, download_failed = download_image_batch(image_urls, tag=_TAG)
+        ok = sum(1 for u in image_urls if u) - download_failed
         status = f"已完成 {ok}/{len(tasks)} model={_MODEL}" if ok else f"[ERROR] 所有任务失败 total={len(tasks)}"
         synvow_auth.refresh_balance()
+        if download_failed:
+            status += f" 下载失败 {download_failed} 张"
         return (image_list, status)
 
 
@@ -230,10 +233,12 @@ class SynVowGkImage20_IBatch:
         tasks = [(p, [img]) for p in prompts for img in images]
         print(f"[{_TAG} IBatch] {len(prompts)} prompt × {len(images)} 图 = {len(tasks)} 任务")
         image_urls = _run_tasks(tasks, aspect_ratio, resolution, api_key)
-        image_list = download_image_tensors(image_urls, tag=_TAG)
-        ok = sum(1 for u in image_urls if u)
+        image_list, download_failed = download_image_batch(image_urls, tag=_TAG)
+        ok = sum(1 for u in image_urls if u) - download_failed
         status = f"已完成 {ok}/{len(tasks)} model={_MODEL}" if ok else f"[ERROR] 所有任务失败 total={len(tasks)}"
         synvow_auth.refresh_balance()
+        if download_failed:
+            status += f" 下载失败 {download_failed} 张"
         return (image_list, status)
 
 
@@ -285,10 +290,12 @@ class SynVowGkImage20_TIBatch:
         print(f"[{_TAG} TIBatch] {len(images)} 图, {count} 条 prompt, order={prompt_order}")
         tasks = [(assigned[i], [images[i]]) for i in range(len(images))]
         image_urls = _run_tasks(tasks, aspect_ratio, resolution, api_key)
-        image_list = download_image_tensors(image_urls, tag=_TAG)
-        ok = sum(1 for u in image_urls if u)
+        image_list, download_failed = download_image_batch(image_urls, tag=_TAG)
+        ok = sum(1 for u in image_urls if u) - download_failed
         status = f"已完成 {ok}/{len(images)} model={_MODEL}" if ok else f"[ERROR] 所有任务失败 total={len(images)}"
         synvow_auth.refresh_balance()
+        if download_failed:
+            status += f" 下载失败 {download_failed} 张"
         return (image_list, status)
 
 

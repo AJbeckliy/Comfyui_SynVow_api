@@ -5,7 +5,7 @@ import { $el, getToken, injectStyle, authedGet, fmtTime, paginationCss } from ".
 import { showLoginDialog } from "./synvow_login.js";
 
 let recordsDialog = null;
-let currentPage = 1;
+
 
 // 消费记录资源 URL 提取：按 model_name 分类（音/视/图）优先取对应字段。
 const isHttpUrl = (v) => typeof v === "string" && /^https?:\/\//i.test(v);
@@ -33,6 +33,7 @@ function recordModelLabel(item) {
 function consumptionResourceKind(modelName) {
     const m = (modelName ?? "").toLowerCase();
     if (/suno|doubao-seed-audio|seed-audio/.test(m)) return "audio";
+    if (/grok-image|gk.*图像/.test(m)) return "image";
     if (/seedance|sd2|minimax|grok|omni[-_]?flash|veo|wan|happywan|muse-video|youtube|bilibili|douyin|jiexi|视频号|海螺/.test(m)) return "video";
     return "image";
 }
@@ -45,121 +46,50 @@ function mediaKindFromMime(mime) {
     return null;
 }
 
-/** 图像类：图像字段优先，避免误取 videos */
-function extractImageUrls(d) {
-    if (!d) return [];
-    if (isHttpUrl(d)) return [d];
-    if (Array.isArray(d)) {
-        const urls = [];
-        for (const item of d) {
-            if (item && typeof item === "object" && "url" in item) pushHttpUrls(urls, item.url);
-            else urls.push(...extractImageUrls(item));
-        }
-        if (urls.length) return dedupe(urls);
-    }
-    if (typeof d !== "object" || d === null) return [];
-    if (Array.isArray(d.results)) {
-        const urls = [];
-        for (const item of d.results) if (item && typeof item === "object") pushHttpUrls(urls, item.url);
-        if (urls.length) return dedupe(urls);
-    }
-    const images = d.data?.result?.images;
-    if (Array.isArray(images)) {
-        const urls = [];
-        for (const item of images) if (item && typeof item === "object") pushHttpUrls(urls, item.url);
-        if (urls.length) return dedupe(urls);
-    }
-    if (d.result && typeof d.result === "object") {
-        const urls = [];
-        pushHttpUrls(urls, d.result.url);
-        if (urls.length) return dedupe(urls);
-    }
-    if (d.url) {
-        const urls = [];
-        pushHttpUrls(urls, d.url);
-        if (urls.length) return dedupe(urls);
-    }
-    for (const key of ["data", "sourceData", "images", "result", "results", "resultImages", "output", "task_result", "items"]) {
-        if (d[key] != null) {
-            const r = extractImageUrls(d[key]);
-            if (r.length) return r;
-        }
-    }
-    return [];
-}
-
-const VIDEO_URL_HINT = /\.(mp4|webm|mov|m3u8)(\?|#|$)/i;
-
-/** 视频类：result_url / video_url 等优先，不把参考图 url 当结果 */
-function extractVideoUrls(d) {
-    const preferred = [];
-    const fallback = [];
-    const walk = (data) => {
-        if (!data) return;
-        if (typeof data === "string") {
-            if (isHttpUrl(data)) (VIDEO_URL_HINT.test(data) ? preferred : fallback).push(data);
-            return;
-        }
-        if (Array.isArray(data)) { data.forEach(walk); return; }
-        if (typeof data !== "object") return;
-        pushHttpUrls(preferred, data.result_url);
-        pushHttpUrls(preferred, data.cld2VideoUrl);
-        pushHttpUrls(preferred, data.video_url);
-        pushHttpUrls(preferred, data.video);
-        pushHttpUrls(preferred, data.result_file);
-        const urlValues = [];
-        pushHttpUrls(urlValues, data.url);
-        for (const url of urlValues) {
-            const mimeKind = mediaKindFromMime(data.mime_type || data.mimeType);
-            if (VIDEO_URL_HINT.test(url) || mimeKind === "video") preferred.push(url);
-            else fallback.push(url);
-        }
-        for (const key of ["data", "result", "results", "output", "sourceData", "task_result", "videos"]) {
-            if (data[key] != null) walk(data[key]);
-        }
-    };
-    walk(d);
-    return dedupe(preferred.length ? preferred : fallback);
-}
-
-/** 音频类：audio_url / cld2AudioUrl，下钻 music */
-function extractAudioUrls(d) {
+// 先取结果字段，最后才使用顶层 url，避免把参考图当成输出。
+function extractResourceUrls(source) {
+    const data = parseConsumptionSource(source);
+    if (isHttpUrl(data)) return [data];
+    if (Array.isArray(data)) return dedupe(data.flatMap(extractResourceUrls));
+    if (!data || typeof data !== "object") return [];
     const out = [];
-    const walk = (data) => {
-        if (!data) return;
-        if (typeof data === "string") { if (isHttpUrl(data)) out.push(data); return; }
-        if (Array.isArray(data)) { data.forEach(walk); return; }
-        if (typeof data !== "object") return;
-        pushHttpUrls(out, data.audio_url);
-        pushHttpUrls(out, data.cld2AudioUrl);
-        if (Array.isArray(data.audios)) {
-            for (const item of data.audios) {
-                if (typeof item === "string") pushHttpUrls(out, item);
-                else if (item && typeof item === "object") pushHttpUrls(out, item.url);
+    const add = value => pushHttpUrls(out, value);
+    const objects = [data, data.result].filter(Boolean);
+    for (const obj of objects) {
+        for (const key of ["mp4_url", "video_url", "official_video_url", "stable_video_url",
+            "result_url", "result_file", "video", "cld2VideoUrl", "cld2AudioUrl",
+            "audio_url", "audioUrl", "audio_urls"]) add(obj[key]);
+        add(obj.content?.url);
+        if (obj === data.result) add(obj.url ?? obj);
+        for (const key of ["audios", "images", "resultImages", "videos", "items", "music"]) {
+            if (!Array.isArray(obj[key])) continue;
+            for (const media of obj[key]) {
+                add(media?.result_url);
+                add(media?.video_url);
+                add(media?.audio_url);
+                add(media?.cld2AudioUrl);
+                add(media?.audioUrl);
+                add(media?.audio_urls);
+                add(media?.url ?? media);
+                if (key === "music") {
+                    add(media?.image_url);
+                    add(media?.image_large_url);
+                }
             }
         }
-        for (const key of ["data", "result", "results", "output", "sourceData", "task_result", "items", "music"]) {
-            if (data[key] != null) walk(data[key]);
+    }
+    const images = [];
+    for (const obj of objects) pushHttpUrls(images, obj.image_urls);
+    if (images.length) add(images);
+    else for (const obj of objects) add(obj.grid_image_url);
+    if (Array.isArray(data.results)) add(data.results.flatMap(extractResourceUrls));
+    if (!out.length) {
+        for (const key of ["data", "output", "task_result", "sourceData", "task", "result"]) {
+            if (data[key]) add(extractResourceUrls(data[key]));
         }
-    };
-    walk(d);
+    }
+    if (!out.length) add(data.url);
     return dedupe(out);
-}
-
-/** 按 model_name 类型优先提取消费记录 source 中的资源 URL，主类型取不到时跨类型兜底 */
-function extractResourceUrls(source, modelName) {
-    const parsed = parseConsumptionSource(source);
-    if (!parsed) return [];
-    if (isHttpUrl(parsed)) return [parsed];
-
-    const kind = consumptionResourceKind(modelName);
-    let urls = [];
-    if (kind === "image") urls = extractImageUrls(parsed);
-    else if (kind === "video") urls = extractVideoUrls(parsed);
-    else urls = extractAudioUrls(parsed);
-
-    if (!urls.length) urls = kind === "image" ? extractVideoUrls(parsed) : extractImageUrls(parsed);
-    return urls;
 }
 
 function messageContent(source) {
@@ -176,54 +106,54 @@ function messageContent(source) {
 const COPY_ICON = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
 const INFO_ICON = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>`;
 
-function usageObject(data) {
-    if (!data || typeof data !== "object") return null;
-    if (data.usage && typeof data.usage === "object") return data.usage;
-    const inner = data.data;
-    return inner && typeof inner === "object" && inner.usage && typeof inner.usage === "object" ? inner.usage : null;
-}
-
-function usageJson(source) {
-    let text = typeof source === "string" ? source : "";
-    if (typeof source === "string") {
-        try {
-            const parsed = JSON.parse(source);
-            const usage = usageObject(parsed);
-            if (usage) return JSON.stringify(usage, null, 2);
-            if (typeof parsed === "string") text = parsed;
-        } catch {}
-    } else {
-        const usage = usageObject(source);
-        return usage ? JSON.stringify(usage, null, 2) : "";
+function detailText(value) {
+    if (value == null) return "";
+    if (typeof value === "string") {
+        if (!value.trim()) return "";
+        try { value = JSON.parse(value); } catch { return value; }
     }
-    let found = null;
-    for (const line of text.split(/\r?\n/)) {
-        const payload = line.trim().replace(/^data:\s*/, "");
-        if (!payload.startsWith("{")) continue;
-        try {
-            const usage = usageObject(JSON.parse(payload));
-            if (usage) found = usage;
-        } catch {}
-    }
-    return found ? JSON.stringify(found, null, 2) : "";
+    return JSON.stringify(value, null, 2);
 }
 
 function hideUsagePop() {
     document.querySelector(".sv-cr-usage")?.remove();
 }
 
-function openUsage(e, text) {
+async function openUsage(e, item, field) {
+    e.stopPropagation();
     hideUsagePop();
     const rect = e.currentTarget.getBoundingClientRect();
-    const pop = $el("pre.sv-cr-usage", {
-        textContent: text,
+    const body = $el("pre", { textContent: "加载中…" });
+    const copy = $el("button.sv-cr-link", { innerHTML: COPY_ICON, title: "复制", hidden: true,
+        onclick: () => copyText(body.textContent) });
+    const pop = $el("div.sv-cr-usage", {
         style: {
             top: Math.max(8, Math.min(rect.top, window.innerHeight - 328)) + "px",
             left: Math.max(8, rect.left - 368) + "px",
         },
-    });
-    pop.addEventListener("click", (ev) => ev.stopPropagation());
+    }, [copy, body]);
     document.body.appendChild(pop);
+    try {
+        if (!detailText(item[field]) && !item.detailLoaded) {
+            const res = await authedGet("/account/consumption-records/" + encodeURIComponent(item.id), getToken());
+            if (res?.code !== 200 || !res.data) throw new Error();
+            item.request_body = res.data.request_body ?? item.request_body;
+            item.client_response = res.data.client_response ?? item.client_response;
+            item.detailLoaded = true;
+        }
+        if (!pop.isConnected) return;
+        const text = detailText(item[field]);
+        body.textContent = text || "-";
+        copy.hidden = !text;
+    } catch {
+        if (pop.isConnected) body.textContent = "加载失败，请重新点击详情";
+    }
+}
+
+function detailCell(item, flag, field, title) {
+    return (item[flag] ?? item[field])
+        ? $el("button.sv-cr-copy", { innerHTML: INFO_ICON, title, onclick: e => openUsage(e, item, field) })
+        : $el("span.sv-cr-none", { textContent: "-" });
 }
 
 function showCopyToast(msg) {
@@ -237,7 +167,7 @@ async function copyText(text) {
     try {
         await navigator.clipboard.writeText(text);
         showCopyToast("复制成功");
-    } catch {}
+    } catch { showCopyToast("复制失败"); }
 }
 
 function isSuccess(item) {
@@ -259,24 +189,30 @@ function formatAmount(item) {
 
 export function showConsumptionRecordsDialog() {
     if (recordsDialog) { recordsDialog.remove(); recordsDialog = null; }
-    currentPage = 1;
+    hideUsagePop();
+    let currentPage = 1, pageRequest = 0;
 
     injectStyle("sv-consumption-style", `
         .sv-cr-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.7); display:flex; justify-content:center; align-items:center; z-index:10001; }
-        .sv-cr-dialog { background:linear-gradient(180deg,#1a2a3a,#0d1a24); border-radius:12px; padding:30px; width:1360px; max-width:94vw; max-height:80vh; position:relative; display:flex; flex-direction:column; }
+        .sv-cr-dialog { background:linear-gradient(180deg,#1a2a3a,#0d1a24); border-radius:12px; padding:30px; width:1460px; box-sizing:border-box; max-width:94vw; max-height:80vh; position:relative; display:flex; flex-direction:column; }
         .sv-cr-title { color:#2dd4bf; font-size:18px; font-weight:bold; margin-bottom:12px; display:flex; align-items:center; gap:8px; }
         .sv-cr-filter { display:none; margin-bottom:12px; background:#0d1a24; color:white; border:1px solid #334455; border-radius:4px; padding:6px 10px; }
         .sv-cr-close { position:absolute; top:16px; right:16px; background:none; border:none; color:#667788; font-size:24px; cursor:pointer; }
         .sv-cr-close:hover { color:white; }
         .sv-cr-content { flex:1; overflow-y:auto; margin-bottom:16px; }
-        .sv-cr-head, .sv-cr-row { display:grid; grid-template-columns: 1.3fr 1.1fr 64px 120px 88px 130px 96px 80px 64px; gap:8px; align-items:center; white-space:nowrap; }
-        .sv-cr-usage { position:fixed; z-index:10020; width:360px; max-height:320px; overflow:auto; margin:0; background:#102938; color:#d7e3ea; border:1px solid #334455; border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.35); padding:10px 12px; font-size:12px; line-height:1.5; white-space:pre-wrap; word-break:break-word; }
+        .sv-cr-head, .sv-cr-row { display:grid; grid-template-columns: 155px 155px minmax(140px,1fr) 60px 95px 95px 105px 72px 64px 64px 44px; gap:8px; align-items:center; white-space:nowrap; }
+        .sv-cr-list { min-width:1180px; }
+        .sv-cr-row > div { overflow-wrap:anywhere; white-space:normal; }
+        .sv-cr-head { position:sticky; top:0; background:#152534; z-index:1; }
+        .sv-cr-usage pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; font:inherit; }
+        .sv-cr-usage button { float:right; position:sticky; top:0; background:#102938; }
+        .sv-cr-usage { box-sizing:border-box; max-width:95vw; max-height:min(320px,90vh); position:fixed; z-index:10020; width:360px; overflow:auto; margin:0; background:#102938; color:#d7e3ea; border:1px solid #334455; border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.35); padding:10px 12px; font-size:12px; line-height:1.5; white-space:pre-wrap; word-break:break-word; }
         .sv-cr-head { color:#8899aa; font-size:12px; padding:8px; border-bottom:1px solid #334455; text-align:center; }
         .sv-cr-row { color:white; font-size:12px; padding:8px; border-bottom:1px solid #334455; text-align:center; min-height:42px; }
         .sv-cr-row:hover { background:#1e3a4a; }
         .sv-cr-list.loading { opacity:0.45; pointer-events:none; transition:opacity .15s; }
-        .sv-cr-model { font-weight:600; overflow-wrap:anywhere; }
-        .sv-cr-copy { color:#8899aa; cursor:pointer; justify-self:center; display:inline-flex; }
+        .sv-cr-model { white-space:normal; font-weight:600; overflow-wrap:anywhere; }
+        .sv-cr-copy { border:0; background:none; color:#8899aa; cursor:pointer; justify-self:center; display:inline-flex; }
         .sv-cr-copy:hover { color:#2dd4bf; }
         .sv-cr-toast { position:fixed; left:50%; bottom:48px; transform:translateX(-50%); background:#1e3a4a; color:#a7f3d0; border:1px solid #2dd4bf40; border-radius:8px; padding:8px 14px; z-index:10020; font-size:13px; }
         .sv-cr-badge { padding:3px 8px; border-radius:4px; font-size:12px; }
@@ -335,7 +271,7 @@ export function showConsumptionRecordsDialog() {
         previewUrls = urls; previewIdx = idx; previewKind = kind || "image";
         previewEl = $el("div.sv-cr-preview-overlay", {});
         renderPreview();
-        document.body.appendChild(previewEl);
+        recordsDialog.appendChild(previewEl);
     }
     function closePreview() { if (previewEl) { previewEl.remove(); previewEl = null; } }
     function mediaKindFromUrl(url, mime) {
@@ -375,29 +311,34 @@ export function showConsumptionRecordsDialog() {
     async function loadPage(page) {
         page = Math.max(1, parseInt(page) || 1);
         const token = getToken();
-        if (!token) { showLoginDialog(); return; }
+        if (!token) { hideConsumptionDialog(); showLoginDialog(); return; }
 
+        const request = ++pageRequest;
+        hideUsagePop();
         const isFirst = !contentDiv.querySelector(".sv-cr-list");
-        if (!isFirst) contentDiv.querySelector(".sv-cr-list")?.classList.add("loading");
+        if (isFirst) contentDiv.replaceChildren($el("div.sv-cr-empty", { textContent: "加载中…" }));
+        else contentDiv.querySelector(".sv-cr-list").classList.add("loading");
         prevBtn.disabled = true;
         nextBtn.disabled = true;
 
         try {
             const member = memberId ? `&member_id=${memberId}` : "";
-            const data = await authedGet(`/account/consumption-records?page=${page}&page_size=20${member}`, token);
-            if (data.code === 200 && data.data) {
+            const data = await authedGet(`/account/consumption-records?page=${page}&page_size=20&view=list${member}`, token);
+            if (request !== pageRequest || !contentDiv.isConnected) return;
+            if (data.code === 200 && Array.isArray(data.data?.list)) {
                 const d           = data.data;
                 const items       = d.list || [];
                 const total       = d.total || 0;
-                const totalPages  = d.total_pages ?? (Math.ceil(total / 20) || 1);
-                currentPage       = d.page ?? page;
+                const totalPages  = Math.max(1, Math.ceil(total / 20));
+                currentPage       = Number(d.page) || page;
 
                 if (items.length === 0) {
                     contentDiv.innerHTML = '<div class="sv-cr-empty">暂无消费记录</div>';
                 } else {
                     const list = $el("div.sv-cr-list");
                     list.appendChild($el("div.sv-cr-head", {}, [
-                        $el("span", { textContent: "时间" }),
+                        $el("span", { textContent: "消费时间" }),
+                        $el("span", { textContent: "创建时间" }),
                         $el("span", { textContent: "模型" }),
                         $el("span", { textContent: "状态" }),
                         $el("span", { textContent: "发起ID" }),
@@ -405,12 +346,13 @@ export function showConsumptionRecordsDialog() {
                         $el("span", { textContent: "消费金额" }),
                         $el("span", { textContent: "资源<2h" }),
                         $el("span", { textContent: "资源网址" }),
+                        $el("span", { textContent: "用户请求" }),
                         $el("span", { textContent: "详情" }),
                     ]));
                     for (const item of items) {
                         const ok = isSuccess(item);
                         const modelLabel = recordModelLabel(item);
-                        const urls = ok ? extractResourceUrls(item.source, modelLabel) : [];
+                        const urls = ok ? extractResourceUrls(item.source) : [];
                         const kind = consumptionResourceKind(modelLabel);
                         const content = urls.length ? "" : messageContent(item.source);
                         const resourceCell = urls.length
@@ -421,12 +363,9 @@ export function showConsumptionRecordsDialog() {
                         const urlCell = urls.length
                             ? $el("span.sv-cr-copy", { innerHTML: COPY_ICON, title: "复制", onclick: () => copyText(urls.join("\n")) })
                             : $el("span.sv-cr-none", { textContent: "-" });
-                        const usage = usageJson(item.source);
-                        const detailCell = usage
-                            ? $el("span.sv-cr-copy", { innerHTML: INFO_ICON, title: "详情", onclick: (e) => { e.stopPropagation(); openUsage(e, usage); } })
-                            : $el("span.sv-cr-none", { textContent: "-" });
                         list.appendChild($el("div.sv-cr-row", {}, [
                             $el("div", { textContent: fmtTime(item.created_at) }),
+                            $el("div", { textContent: item.task_created_at ? fmtTime(item.task_created_at) : "-" }),
                             $el("div.sv-cr-model", { textContent: item.custom_name || item.model_name || "-" }),
                             $el("div", {}, [$el("span.sv-cr-badge", { textContent: ok ? "成功" : "失败", className: `sv-cr-badge ${ok ? "sv-cr-success" : "sv-cr-fail"}` })]),
                             $el("div", { textContent: item.user_id || "-" }),
@@ -434,26 +373,33 @@ export function showConsumptionRecordsDialog() {
                             $el("div", { textContent: formatAmount(item), style: { color: ok ? "#ef4444" : "#22c55e", fontWeight: "700" } }),
                             resourceCell,
                             urlCell,
-                            detailCell,
+                            detailCell(item, "has_request", "request_body", "用户请求"),
+                            detailCell(item, "has_response", "client_response", "返回用户"),
                         ]));
                     }
                     contentDiv.innerHTML = "";
                     contentDiv.appendChild(list);
+                    contentDiv.scrollTop = 0;
                 }
 
                 pageInfo.textContent = `第 ${currentPage} / ${totalPages} 页，共 ${total} 条`;
                 prevBtn.disabled = currentPage <= 1;
                 nextBtn.disabled = currentPage >= totalPages;
             } else {
-                contentDiv.innerHTML = `<div class="sv-cr-empty">${data.message || "获取记录失败"}</div>`;
+                throw new Error();
             }
         } catch {
-            contentDiv.innerHTML = '<div class="sv-cr-empty">网络错误，请稍后重试</div>';
+            if (request !== pageRequest || !contentDiv.isConnected) return;
+            pageInfo.textContent = "";
+            contentDiv.replaceChildren($el("div.sv-cr-empty", {}, [
+                $el("button.sv-cr-link", { textContent: "加载失败，点击重试", onclick: () => loadPage(page) })
+            ]));
         }
     }
 }
 
 export function hideConsumptionDialog() {
     hideUsagePop();
-    if (recordsDialog) recordsDialog.style.display = "none";
+    recordsDialog?.remove();
+    recordsDialog = null;
 }

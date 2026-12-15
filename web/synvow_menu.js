@@ -286,7 +286,8 @@ app.registerExtension({
 
         document.addEventListener("click", hideMenus);
 
-        const refreshBalance = async () => {
+        let refreshing = null;
+        const refreshBalance = async (allowRefresh = true) => {
             const token = getToken();
             const mainBalanceEl = document.getElementById("sv-main-balance");
             if (!token) {
@@ -298,12 +299,31 @@ app.registerExtension({
                     fetch("/sv_api/account/balance", { headers: { "Authorization": "Bearer " + token } }).then((r) => r.json()),
                     authedGet("/account/team", token).catch(() => null),
                 ]);
+                if (token !== getToken()) return;
                 if (team?.code === 200) setTeamDot(teamHasApply(team.data));
                 if (res.code === 200) {
                     const balance = parseFloat(res.data?.balance ?? res.data?.account?.balance ?? 0);
                     if (mainBalanceEl) mainBalanceEl.textContent = " " + balance.toFixed(2);
                     applyLowBalance(!(team?.code === 200 && ownerPays(team.data)) && Number.isFinite(balance) && balance < LOW_BALANCE);
                 } else if (res.code === 401) {
+                    const refreshToken = localStorage.getItem("sv_refresh_token");
+                    if (allowRefresh && refreshToken) {
+                        refreshing ??= fetch("/sv_api/auth/refresh", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ refresh_token: refreshToken }),
+                        }).then(r => r.json()).finally(() => { refreshing = null; });
+                        const result = await refreshing;
+                        if (token !== getToken()) return;
+                        if (result.code === 200 && result.data?.access_token) {
+                            localStorage.setItem("sv_token", result.data.access_token);
+                            if (result.data.refresh_token) localStorage.setItem("sv_refresh_token", result.data.refresh_token);
+                            localStorage.setItem("sv_expires_at", String(result.data.local_expires_at));
+                            await refreshUserInfo();
+                            return refreshBalance(false);
+                        }
+                        if (![401, 403].includes(result.code)) return;
+                    }
                     localStorage.removeItem("sv_token");
                     localStorage.removeItem("sv_refresh_token");
                     localStorage.removeItem("sv_user");
@@ -325,6 +345,7 @@ app.registerExtension({
             try {
                 const res = await fetch("/sv_api/user/info", { headers: { "Authorization": "Bearer " + token } });
                 const data = await res.json();
+                if (token !== getToken()) return;
                 if (data.code === 200 && data.data) {
                     localStorage.setItem("sv_user", JSON.stringify(data.data));
                     userLabel.nodeValue = data.data?.nickname || data.data?.username || data.data?.phone_number || "已登录";

@@ -7,6 +7,7 @@ import json
 from . import synvow_auth
 from .model_display import combo_models, pick_model
 from .media_common import (
+    video_download_status,
     download_video,
     is_changed_by_inputs,
     poll_edit_task,
@@ -159,7 +160,7 @@ class SynVowWanVideo:
                 "size": (_SIZES, {"default": _DEFAULT_SIZE}),
                 "duration": (_DURATIONS, {"default": str(_DEFAULT_DURATION)}),
                 "resolution": (_RESOLUTIONS, {"default": _DEFAULT_RESOLUTION}),
-                "audio": ("BOOLEAN", {"default": True}),
+                "audio": ("BOOLEAN", {"lazy": True, "default": True}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
             "optional": {
@@ -180,6 +181,11 @@ class SynVowWanVideo:
     def IS_CHANGED(cls, **kwargs):
         return is_changed_by_inputs(**kwargs)
 
+    def check_lazy_status(self, model, audio=None, **kwargs):
+        if _is_ch(_normalize_model(model)):
+            return []
+        return ["audio"] if audio is None else []
+
     def generate_video(self, prompt, model, size, duration, resolution, audio=True, seed=0,
                        image_1=None, image_2=None, image_3=None, image_4=None,
                        image_5=None, image_6=None, image_7=None, image_8=None, image_9=None,
@@ -193,7 +199,7 @@ class SynVowWanVideo:
                 tensors, video_path, audio_path, save_path, filename, audio=audio,
             )
             info = json.dumps({
-                "status": "SUCCESS", "task_id": task_id,
+                **video_download_status(path), "task_id": task_id,
                 "model": used_model, "video_url": url, "video_path": path, "seed": seed,
             }, ensure_ascii=False)
             return (path, url, info)

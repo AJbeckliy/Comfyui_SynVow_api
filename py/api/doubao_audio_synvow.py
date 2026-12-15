@@ -167,24 +167,24 @@ class SynVowDoubaoAudio:
         return {
             "required": {
                 "model": (_MODELS, {"default": _MODELS[0]}),
-                "audio_mode": (_MODES, {"default": "文生音频"}),
-                "prompt": ("STRING", {"multiline": True, "default": ""}),
+                "audio_mode": (_MODES, {"lazy": True, "default": "文生音频"}),
+                "prompt": ("STRING", {"lazy": True, "multiline": True, "default": ""}),
                 "format": (_FORMATS, {"default": "wav"}),
-                "sample_rate": (_SAMPLE_RATE_CHOICES, {"default": "44100"}),
-                "speech_rate": ("INT", {"default": 0, "min": -50, "max": 100}),
-                "loudness_rate": ("INT", {"default": 0, "min": -50, "max": 100}),
-                "pitch_rate": ("INT", {"default": 0, "min": -12, "max": 12}),
-                "target_language": (_DUB_LANGS, {"default": "zh"}),
+                "sample_rate": (_SAMPLE_RATE_CHOICES, {"lazy": True, "default": "44100"}),
+                "speech_rate": ("INT", {"lazy": True, "default": 0, "min": -50, "max": 100}),
+                "loudness_rate": ("INT", {"lazy": True, "default": 0, "min": -50, "max": 100}),
+                "pitch_rate": ("INT", {"lazy": True, "default": 0, "min": -12, "max": 12}),
+                "target_language": (_DUB_LANGS, {"lazy": True, "default": "zh"}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
             "optional": {
-                "audio_path_1": ("STRING", {"multiline": False, "default": ""}),
-                "audio_path_2": ("STRING", {"multiline": False, "default": ""}),
-                "audio_path_3": ("STRING", {"multiline": False, "default": ""}),
-                "audio_path_4": ("STRING", {"multiline": False, "default": ""}),
-                "audio_path_5": ("STRING", {"multiline": False, "default": ""}),
-                "audio_path_6": ("STRING", {"multiline": False, "default": ""}),
-                "video_path": ("STRING", {"multiline": False, "default": "", "placeholder": "参考/翻配视频路径或 URL"}),
+                "audio_path_1": ("STRING", {"lazy": True, "multiline": False, "default": ""}),
+                "audio_path_2": ("STRING", {"lazy": True, "multiline": False, "default": ""}),
+                "audio_path_3": ("STRING", {"lazy": True, "multiline": False, "default": ""}),
+                "audio_path_4": ("STRING", {"lazy": True, "multiline": False, "default": ""}),
+                "audio_path_5": ("STRING", {"lazy": True, "multiline": False, "default": ""}),
+                "audio_path_6": ("STRING", {"lazy": True, "multiline": False, "default": ""}),
+                "video_path": ("STRING", {"lazy": True, "multiline": False, "default": "", "placeholder": "参考/翻配视频路径或 URL"}),
                 "filename": ("STRING", {"multiline": False, "default": ""}),
                 "save_path": ("STRING", {"multiline": False, "default": ""}),
             },
@@ -193,6 +193,20 @@ class SynVowDoubaoAudio:
     RETURN_TYPES = ("AUDIO", "STRING", "STRING", "STRING")
     RETURN_NAMES = ("audio", "audio_path", "audio_url", "task_info")
     IS_CHANGED = staticmethod(is_changed_by_inputs)
+
+    def check_lazy_status(self, model, **inputs):
+        seed15 = _is_15(pick_model(model, _API_MODELS, _MODEL_15))
+        if seed15 and inputs.get("audio_mode") is None:
+            return ["audio_mode"]
+        mode = _sv_mode(inputs.get("audio_mode")) if seed15 else "reference"
+        audio_cap, video_cap = _seed15_limits(mode) if seed15 else (3, 0)
+        active = [f"audio_path_{i}" for i in range(1, audio_cap + 1)]
+        if video_cap:
+            active.append("video_path")
+        active.append("target_language" if mode == "dubbing" else "prompt")
+        if mode in ("text", "reference"):
+            active.extend(["sample_rate", "speech_rate", "loudness_rate", "pitch_rate"])
+        return [key for key in active if key in inputs and inputs[key] is None]
 
     def generate_audio(self, model, audio_mode, prompt, format, sample_rate, speech_rate, loudness_rate,
                        pitch_rate, target_language="zh", seed=0,
@@ -204,23 +218,14 @@ class SynVowDoubaoAudio:
         try:
             model = pick_model(model, _API_MODELS, _MODEL_15)
             mode = _sv_mode(audio_mode)
-            audio_paths = [
-                p for p in (
-                    audio_path_1, audio_path_2, audio_path_3,
-                    audio_path_4, audio_path_5, audio_path_6,
-                ) if (p or "").strip()
-            ]
-            video_paths = [video_path] if (video_path or "").strip() else []
+            audio_cap, video_cap = _seed15_limits(mode) if _is_15(model) else (3, 0)
+            slots = (audio_path_1, audio_path_2, audio_path_3, audio_path_4, audio_path_5, audio_path_6)
+            audio_paths = [p for p in slots[:audio_cap] if (p or "").strip()]
+            video_paths = [video_path] if video_cap and (video_path or "").strip() else []
             if _is_15(model):
-                audio_cap, video_cap = _seed15_limits(mode)
-                audio_paths = audio_paths[:audio_cap]
-                video_paths = video_paths[:video_cap]
                 _validate_15(mode, (prompt or "").strip(), audio_paths, video_paths)
-            else:
-                audio_paths = audio_paths[:3]
-                video_paths = []
-                if not (prompt or "").strip() and not audio_paths:
-                    raise ValueError("Doubao语音：请输入提示词，或接入参考音频（最多 3 段）")
+            elif not (prompt or "").strip() and not audio_paths:
+                raise ValueError("Doubao语音：请输入提示词，或接入参考音频（最多 3 段）")
 
             audio_urls = [upload_media_file(api_key, p, "audio") for p in audio_paths]
             video_urls = [upload_media_file(api_key, p, "video") for p in video_paths]

@@ -62,7 +62,6 @@ def _submit(api_key, url):
         headers=synvow_auth.make_api_headers(api_key),
         json={"model": _MODEL, "url": url},
         timeout=120,
-        verify=False,
     )
     try:
         data = res.json()
@@ -232,13 +231,17 @@ class SynVowDyHome:
                     "placeholder": "请输入个人主页链接(只支持dy)",
                 }),
                 "mode": (_HOME_MODES, {"default": "最新作品"}),
-                "count": ("INT", {"default": 18, "min": 1, "max": 20}),
-                "page": ("INT", {"default": 1, "min": 1, "max": 20}),
-                "page_size": ("INT", {"default": 10, "min": 1, "max": 20}),
-                "start": ("INT", {"default": 1, "min": 1, "max": 160}),
-                "end": ("INT", {"default": 20, "min": 1, "max": 180}),
+                "count": ("INT", {"lazy": True, "default": 18, "min": 1, "max": 20}),
+                "page": ("INT", {"lazy": True, "default": 1, "min": 1, "max": 20}),
+                "page_size": ("INT", {"lazy": True, "default": 10, "min": 1, "max": 20}),
+                "start": ("INT", {"lazy": True, "default": 1, "min": 1, "max": 160}),
+                "end": ("INT", {"lazy": True, "default": 20, "min": 1, "max": 180}),
             }
         }
+
+    def check_lazy_status(self, mode, **inputs):
+        fields = {"页码获取": ("page", "page_size"), "区间获取": ("start", "end")}.get(mode, ("count",))
+        return [key for key in fields if key in inputs and inputs[key] is None]
 
     def parse(self, url_text, mode="最新作品", count=18, page=1, page_size=10, start=1, end=20):
         urls = _collect_urls(url_text)
@@ -262,7 +265,6 @@ class SynVowDyHome:
             headers=synvow_auth.make_api_headers(api_key),
             json=body,
             timeout=120,
-            verify=False,
         )
         try:
             data = res.json()

@@ -6,6 +6,7 @@ import aiohttp
 import server
 import json
 import os
+import time
 from datetime import datetime, timezone
 import folder_paths
 
@@ -174,13 +175,13 @@ async def _sv_paged_get(request, remote_path, page_key="page", size_key="page_si
         token = request.headers.get("Authorization", "").replace("Bearer ", "")
         page = request.query.get(page_key, "1")
         size = request.query.get(size_key, default_size)
-        url = f"{API_BASE}{remote_path}?{page_key}={page}&{size_key}={size}"
+        params = {page_key: page, size_key: size}
         for key in (extra_query or ()):
             val = request.query.get(key, "")
             if val:
-                url += f"&{key}={val}"
+                params[key] = val
         async with aiohttp.ClientSession() as sess:
-            async with sess.get(url, headers={"Authorization": f"Bearer {token}"}) as resp:
+            async with sess.get(f"{API_BASE}{remote_path}", params=params, headers={"Authorization": f"Bearer {token}"}) as resp:
                 return web.json_response(await resp.json())
     except Exception as e:
         return web.json_response({"code": 500, "message": str(e)})
@@ -194,8 +195,13 @@ async def _sv_recharge_records(request):
 @server.PromptServer.instance.routes.get("/sv_api/account/consumption-records")
 async def _sv_consumption_records(request):
     return await _sv_paged_get(
-        request, "/account/consumption-records", default_size="20", extra_query=("member_id",),
+        request, "/account/consumption-records", default_size="20", extra_query=("member_id", "view"),
     )
+
+
+@server.PromptServer.instance.routes.get(r"/sv_api/account/consumption-records/{record_id:\d+}")
+async def _sv_consumption_detail(request):
+    return await _proxy("GET", f"/account/consumption-records/{request.match_info['record_id']}", request)
 
 
 @server.PromptServer.instance.routes.get("/sv_api/account/invoices")
@@ -249,7 +255,6 @@ async def _sv_refresh_token(request):
         token = body.get("token", "")
         refresh_token = body.get("refresh_token", "")
         if not token and not refresh_token:
-            _clear_auth_file()
             return web.json_response({"code": 400, "message": "token or refresh_token is required"})
 
         auth_token = refresh_token or token
@@ -261,7 +266,6 @@ async def _sv_refresh_token(request):
                 try:
                     result = json.loads(text)
                 except json.JSONDecodeError:
-                    _clear_auth_file()
                     return web.json_response({"code": resp.status, "message": text[:200]})
 
                 if result.get("code") == 200 and result.get("data"):
@@ -272,7 +276,11 @@ async def _sv_refresh_token(request):
                         if os.path.exists(path):
                             with open(path, "r", encoding="utf-8") as f:
                                 auth_data = json.load(f)
+                        if not auth_data.get("api_key") or auth_token not in (auth_data.get("refresh_token"), auth_data.get("token")):
+                            return web.json_response({"code": 401, "message": "登录已变更，请重新登录"})
                         auth_data["token"] = new_access
+                        auth_data["expires_at"] = time.time() + 7 * 24 * 3600
+                        result["data"]["local_expires_at"] = auth_data["expires_at"]
                         new_refresh = result["data"].get("refresh_token")
                         if new_refresh:
                             auth_data["refresh_token"] = new_refresh
@@ -281,13 +289,10 @@ async def _sv_refresh_token(request):
                         with open(path, "w", encoding="utf-8") as f:
                             json.dump(auth_data, f, ensure_ascii=False, indent=2)
                         print("[SV] Token refreshed & saved")
-                else:
-                    _clear_auth_file()
 
                 return web.json_response(result)
     except Exception as e:
         print(f"[SV] refresh ERR: {e}")
-        _clear_auth_file()
         return web.json_response({"code": 500, "message": str(e)})
 
 
@@ -298,7 +303,6 @@ async def _sv_save_token(request):
         body = await request.json()
         token = body.get("token", "")
         if not token:
-            _clear_auth_file()
             return web.json_response({"code": 400, "message": "token is required"})
 
         auth_headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
@@ -307,16 +311,19 @@ async def _sv_save_token(request):
         async with aiohttp.ClientSession() as sess:
             # 查找已有的 comfyui_auto key
             async with sess.get(f"{API_BASE}/api-key", headers=auth_headers) as resp:
-                if resp.status == 200:
-                    result = await resp.json()
-                    raw = result.get("data", result) if isinstance(result, dict) else result
-                    if isinstance(raw, dict):
-                        keys = raw.get("list", raw.get("data", []))
-                    else:
-                        keys = raw
-                    if isinstance(keys, list):
-                        api_key = next((k.get("api_key") or k.get("key")
-                                        for k in keys if isinstance(k, dict) and k.get("is_active")), None)
+                if resp.status != 200:
+                    return web.json_response({"code": resp.status, "message": "获取 API Key 失败，请重试"})
+                result = await resp.json()
+                if isinstance(result, dict) and result.get("code", 200) != 200:
+                    return web.json_response({"code": 500, "message": "获取 API Key 失败，请重试"})
+                raw = result.get("data", result) if isinstance(result, dict) else result
+                if isinstance(raw, dict):
+                    keys = raw.get("list", raw.get("data", []))
+                else:
+                    keys = raw
+                if isinstance(keys, list):
+                    api_key = next((k.get("api_key") or k.get("key")
+                                    for k in keys if isinstance(k, dict) and k.get("is_active")), None)
 
             # 没有则创建
             if not api_key:
@@ -326,29 +333,26 @@ async def _sv_save_token(request):
                         data = result.get("data", result) if isinstance(result, dict) else result
                         api_key = data.get("api_key") or data.get("key") if isinstance(data, dict) else data
                     else:
-                        _clear_auth_file()
                         return web.json_response({"code": 500, "message": "生成 API Key 失败"})
 
         if not api_key:
-            _clear_auth_file()
             return web.json_response({"code": 500, "message": "未能获取到有效的 API Key"})
 
         path = _get_auth_file_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        import time as _time
+        expires_at = time.time() + 7 * 24 * 3600
         with open(path, "w", encoding="utf-8") as f:
             json.dump({
                 "token": token,
                 "refresh_token": body.get("refresh_token", ""),
                 "api_key": api_key,
                 "updated_at": datetime.now(timezone.utc).isoformat(),
-                "expires_at": _time.time() + 7 * 24 * 3600
+                "expires_at": expires_at
             }, f, ensure_ascii=False, indent=2)
 
-        return web.json_response({"code": 200, "message": "ok"})
+        return web.json_response({"code": 200, "message": "ok", "expires_at": expires_at})
     except Exception as e:
         print(f"[SV] save-token ERR: {e}")
-        _clear_auth_file()
         return web.json_response({"code": 500, "message": str(e)})
 
 

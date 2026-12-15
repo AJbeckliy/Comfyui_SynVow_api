@@ -138,7 +138,7 @@ def _build_body(
 ):
     kind = _task(task_kind)
     custom = _custom(mode)
-    instrumental = bool(instrumental)
+    instrumental = kind != _TASK_EXTEND and bool(instrumental)
     prompt = str(prompt or "").strip()
     title = str(title or "").strip()
     style = str(style or "").strip()
@@ -155,6 +155,8 @@ def _build_body(
             raise ValueError("suno 翻唱/延长请连接参考音频")
         body["audio_url"] = audio_url
     if kind == _TASK_EXTEND:
+        if not custom:
+            title, style, negative, duration = "", "", "", 0
         body["continue_at"] = _clamp_continue(continue_at)
         _apply_tagged(body, prompt, title, style, negative, duration, style_weight, weirdness, audio_weight)
     elif kind == _TASK_COVER:
@@ -252,21 +254,21 @@ class SynVowSuno6:
                 "task_kind": (_TASKS, {"default": _TASK_GENERATE}),
                 "mode": (_MODES, {"default": _MODE_INSPIRE}),
                 "version": (_VERSIONS, {"default": "v6"}),
-                "instrumental": ("BOOLEAN", {"default": False}),
-                "vocal_gender": (_VOCALS, {"default": "自动"}),
+                "instrumental": ("BOOLEAN", {"lazy": True, "default": False}),
+                "vocal_gender": (_VOCALS, {"lazy": True, "default": "自动"}),
                 "style_weight": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.01}),
                 "weirdness": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.01}),
                 "audio_weight": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.01}),
-                "continue_at": ("INT", {"default": 1, "min": _CONTINUE_MIN, "max": _CONTINUE_MAX}),
-                "duration": ("INT", {"default": 0, "min": 0, "max": 360, "step": 1}),
-                "title": ("STRING", {"multiline": False, "default": ""}),
-                "tags": ("STRING", {"multiline": True, "default": ""}),
-                "negative_tags": ("STRING", {"multiline": True, "default": ""}),
+                "continue_at": ("INT", {"lazy": True, "default": 1, "min": _CONTINUE_MIN, "max": _CONTINUE_MAX}),
+                "duration": ("INT", {"lazy": True, "default": 0, "min": 0, "max": 360, "step": 1}),
+                "title": ("STRING", {"lazy": True, "multiline": False, "default": ""}),
+                "tags": ("STRING", {"lazy": True, "multiline": True, "default": ""}),
+                "negative_tags": ("STRING", {"lazy": True, "multiline": True, "default": ""}),
                 "prompt": ("STRING", {"multiline": True, "default": ""}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 2147483647}),
             },
             "optional": {
-                "audio_path": ("STRING", {"forceInput": True}),
+                "audio_path": ("STRING", {"lazy": True, "forceInput": True}),
                 "filename": ("STRING", {"multiline": False, "default": ""}),
                 "save_path": ("STRING", {"multiline": False, "default": ""}),
             },
@@ -276,6 +278,21 @@ class SynVowSuno6:
     RETURN_NAMES = ("audio", "audio_path", "audio_url", "lyrics", "title", "task_info")
     OUTPUT_IS_LIST = (False, True, True, True, True, False)
     IS_CHANGED = staticmethod(is_changed_by_inputs)
+
+    def check_lazy_status(self, task_kind, mode, **inputs):
+        kind = _task(task_kind)
+        active = []
+        if kind != _TASK_GENERATE:
+            active.append("audio_path")
+        if kind == _TASK_EXTEND:
+            active.extend(["continue_at", "vocal_gender"])
+        elif inputs.get("instrumental") is None:
+            active.append("instrumental")
+        elif not inputs["instrumental"]:
+            active.append("vocal_gender")
+        if _custom(mode):
+            active.extend(["duration", "title", "tags", "negative_tags"])
+        return [key for key in active if key in inputs and inputs[key] is None]
 
     def generate_audio(
         self, task_kind, mode, version, instrumental, vocal_gender,
@@ -296,8 +313,8 @@ class SynVowSuno6:
             task_id, consumption_id = submit_edit_async(api_key, body, _TAG)
             tracks_box = []
 
-            def pick(inner, data):
-                found = _collect_tracks(inner) or _collect_tracks(data)
+            def pick(inner):
+                found = _collect_tracks(inner)
                 tracks_box[:] = found
                 return _item_url(found[0]) if found else ""
 

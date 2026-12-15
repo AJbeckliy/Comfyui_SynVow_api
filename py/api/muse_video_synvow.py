@@ -5,6 +5,7 @@ import json
 from . import synvow_auth
 from .model_display import combo_models, display_name
 from .media_common import (
+    video_download_status,
     download_video,
     is_changed_by_inputs,
     poll_edit_task,
@@ -85,7 +86,7 @@ class SynVowMuseVideo:
                 filename=kwargs.get("filename") or "",
             ) or ""
             info = json.dumps({
-                "status": "SUCCESS", "task_id": task_id, "model": _MODEL,
+                **video_download_status(path), "task_id": task_id, "model": _MODEL,
                 "video_url": url, "video_path": path, "seed": seed,
             }, ensure_ascii=False)
             return (path, url, info)

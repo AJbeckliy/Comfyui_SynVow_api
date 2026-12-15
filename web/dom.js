@@ -96,6 +96,11 @@ function appendChildren(el, children) {
 export const API_BASE = "/sv_api";
 
 export function getToken() {
+    const expires = Number(localStorage.getItem("sv_expires_at"));
+    if (expires && Date.now() >= expires * 1000) {
+        for (const key of ["sv_token", "sv_refresh_token", "sv_user", "sv_expires_at"]) localStorage.removeItem(key);
+        return null;
+    }
     const t = localStorage.getItem("sv_token");
     return (t && t !== "undefined" && t !== "") ? t : null;
 }

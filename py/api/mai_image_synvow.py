@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 """SynVow MAI-image 2.6 图像生成。"""
-import concurrent.futures
 import random as _random
 import time
 
@@ -8,7 +7,10 @@ import comfy.utils
 
 from . import synvow_auth
 from .media_common import (
-    download_image_tensors,
+    run_media_batch,
+    check_interrupted,
+    download_image_batch,
+    image_batch_status,
     extract_result_urls,
     is_changed_by_inputs as _is_changed,
     poll_edit_task,
@@ -54,18 +56,11 @@ def _build_body(model, prompt, aspect_ratio, image_size, image_urls):
 
 
 def _poll_urls(api_key, task_id, model, consumption_id=""):
-    def pick(inner, data):
-        found = extract_result_urls(inner) or extract_result_urls(data)
-        return found or None
-
-    result = poll_edit_task(
+    return poll_edit_task(
         api_key, task_id, model, _TAG,
         consumption_id=consumption_id or "", timeout=_POLL_TIMEOUT,
-        fail_soft=True, pick_url=pick,
-    )
-    if not result:
-        return []
-    return result if isinstance(result, list) else [result]
+        fail_soft=True, pick_url=extract_result_urls,
+    ) or []
 
 
 def _run_tasks(tasks, model, aspect_ratio, image_size, api_key):
@@ -73,6 +68,7 @@ def _run_tasks(tasks, model, aspect_ratio, image_size, api_key):
     pbar = comfy.utils.ProgressBar(total)
     submitted = []
     for i, (prompt, imgs) in enumerate(tasks):
+        check_interrupted()
         try:
             urls = [_upload_image(api_key, t) for t in (imgs or []) if t is not None][:_MAX_IMAGES]
             body = _build_body(model, prompt, aspect_ratio, image_size, urls)
@@ -94,8 +90,7 @@ def _run_tasks(tasks, model, aspect_ratio, image_size, api_key):
         pbar.update(1)
         return urls
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(total, 1)) as executor:
-        results = list(executor.map(poll_one, submitted))
+    results = run_media_batch(poll_one, submitted)
 
     image_urls = []
     for i, urls in enumerate(results):
@@ -212,9 +207,10 @@ class SynVowMaiImage_TBatch:
         api_key = synvow_auth.read_api_key()
         try:
             urls = _run_tasks([(p, imgs) for p in prompts], model, aspect, image_size, api_key)
-            ok = sum(1 for u in urls if u)
-            status = f"已完成 {ok}/{len(prompts)} model={model}" if ok else f"[ERROR] 所有任务失败 model={model}"
-            return (download_image_tensors(urls, tag=_TAG), status)
+            image_list, download_failed = download_image_batch(urls, tag=_TAG)
+            status = image_batch_status(urls, len(prompts), download_failed)
+            status += f" model={model}"
+            return (image_list, status)
         finally:
             synvow_auth.refresh_balance()
 
@@ -258,9 +254,10 @@ class SynVowMaiImage_IBatch:
         api_key = synvow_auth.read_api_key()
         try:
             urls = _run_tasks([(prompt, _group_at(lists, i)) for i in range(batch_size)], model, aspect, image_size, api_key)
-            ok = sum(1 for u in urls if u)
-            status = f"已完成 {ok}/{batch_size} model={model}" if ok else f"[ERROR] 所有任务失败 model={model}"
-            return (download_image_tensors(urls, tag=_TAG), status)
+            image_list, download_failed = download_image_batch(urls, tag=_TAG)
+            status = image_batch_status(urls, batch_size, download_failed)
+            status += f" model={model}"
+            return (image_list, status)
         finally:
             synvow_auth.refresh_balance()
 
@@ -313,9 +310,10 @@ class SynVowMaiImage_TIBatch:
         api_key = synvow_auth.read_api_key()
         try:
             urls = _run_tasks([(assigned[i], _group_at(lists, i)) for i in range(batch_size)], model, aspect, image_size, api_key)
-            ok = sum(1 for u in urls if u)
-            status = f"已完成 {ok}/{batch_size} model={model}" if ok else f"[ERROR] 所有任务失败 model={model}"
-            return (download_image_tensors(urls, tag=_TAG), status)
+            image_list, download_failed = download_image_batch(urls, tag=_TAG)
+            status = image_batch_status(urls, batch_size, download_failed)
+            status += f" model={model}"
+            return (image_list, status)
         finally:
             synvow_auth.refresh_balance()
 

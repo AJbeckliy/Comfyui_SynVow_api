@@ -8,6 +8,10 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 
 ## 更新日志
 
+### 2026-12-15
+
+`SynVow NanoBanana`（含三种批量节点）新增 `全能N3-低价`，支持 1K、2K、4K 文生图和图生图。。
+
 ### 2026-12-12
 
 1、`SynVow NanoBanana`（含批量）新增 `全能N3-稳定`：生成 / 放大。  
@@ -276,7 +280,7 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 
 | 节点名称 | 模型 | 描述 |
 |----------|------|------|
-| SynVow NanoBanana | 全能N3 / 全能N2 / 全能Npro | 文生图；N3 可放大、背景透明，最高 8K |
+| SynVow NanoBanana | 全能N3 / 全能N2 / 全能Npro | 文生图、图生图。全能N3-稳定可放大、背景透明，最高 8K |
 | SynVow NanoBanana (T_batch) | nanobanana | 批量文生图 |
 | SynVow NanoBanana (I_batch) | nanobanana | 批量图生图 |
 | SynVow NanoBanana (T_I_batch) | nanobanana | 文生图 + 图生图混合批量 |
@@ -402,6 +406,8 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 ---
 
 ## 安装
+
+需要上传本地参考图、视频或音频的节点会先将素材上传至 RunningHub，再把资源地址提交给 SynVow。
 
 1. 将仓库克隆至 ComfyUI 的 `custom_nodes` 目录：
 
