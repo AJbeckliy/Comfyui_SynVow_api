@@ -6,7 +6,6 @@ import { app } from "../../../scripts/app.js";
 
 const SYNVOW_NODE_TYPES = new Set([
     "SynVowSeedance",
-    "SynVowSeedance25",
     "SynVowWanVideo",
     "SynVowGrokVideo",
     "SynVowVeo31",
@@ -62,11 +61,6 @@ function addCancelWidget(node) {
     btn.serialize = false;
 }
 
-const SEEDANCE_RATIOS = ["adaptive", "16:9", "9:16", "4:3", "3:4", "1:1", "21:9"];
-const SEEDANCE_DJ_RATIOS = SEEDANCE_RATIOS.slice(1);
-const SEEDANCE_RES_4K = ["480p", "720p", "1080p", "4k"];
-const SEEDANCE_RES_720 = SEEDANCE_RES_4K.slice(0, 2);
-const GPT_IMAGE_RESOLUTIONS = ["1K", "2K", "4K"];
 const GPT_Q6 = ["auto", "low", "medium", "high", "xhigh", "max"];
 const GPT_Q4 = GPT_Q6.slice(0, 4);
 const GPT_ASPECTS = [
@@ -120,13 +114,29 @@ function setCombo(node, name, opts, prefer) {
 function setFieldHidden(node, name, hidden) {
     const w = widget(node, name);
     const slot = inputSlot(node, name);
-    // 已连接的端口保留布局位置，纯输入端口没有对应的控件。
-    if (w) w.hidden = hidden && slot?.link == null;
-    if (!slot) return;
-    const suffix = "（停用）";
-    const label = slot.label || slot.localized_name || slot.name;
-    if (hidden && !label.endsWith(suffix)) slot.label = label + suffix;
-    if (!hidden && label.endsWith(suffix)) slot.label = label.slice(0, -suffix.length);
+    if (slot?.label?.endsWith("（停用）")) slot.label = slot.label.replace(/（停用）$/, "");
+    if (hidden && slot?.link != null) node.disconnectInput(node.inputs.indexOf(slot));
+
+    // 绑定控件的插槽随控件隐藏，保留控件本身以维持工作流的序列化顺序。
+    if (w) w.hidden = hidden;
+    if (w && slot?.widget) return;
+
+    if (hidden && slot) {
+        const { type, shape, label, localized_name } = slot;
+        node._svRemovedInputs ??= new Map();
+        node._svRemovedInputs.set(name, [type, { shape, label, localized_name }]);
+        node.removeInput(node.inputs.indexOf(slot));
+    } else if (!hidden && !slot && node.addInput) {
+        // 重新加载时没有内存缓存，直接使用节点声明的端口类型。
+        let input = node._svRemovedInputs?.get(name);
+        if (!input) {
+            const spec = node.svInputs?.optional?.[name];
+            if (w || !spec || !(spec[1]?.forceInput || ["IMAGE", "MASK"].includes(spec[0]))) return;
+            input = [spec[0], { shape: 7 }];
+        }
+        node.addInput(name, ...input);
+        node._svRemovedInputs?.delete(name);
+    }
 }
 
 function bindByWidgets(node, names, apply) {
@@ -163,23 +173,19 @@ function bindByModel(node, modelName, apply) {
 
 function bindWidgetOptions(node) {
     const t = String(node.type || "");
-    if (t === "SynVowSeedance25") {
-        bindByModel(node, "model", v => {
-            const dj = v === "sd2.5-dj" || v === "sd2.5-特惠版";
-            const flash = v === "seedance-2-5-flash";
-            setCombo(node, "resolution", flash ? SEEDANCE_RES_720 : SEEDANCE_RES_4K, "720p");
-            setCombo(node, "ratio", dj ? SEEDANCE_DJ_RATIOS : SEEDANCE_RATIOS, dj ? "16:9" : "adaptive");
-            setFieldHidden(node, "generate_audio", dj);
-        });
-        return;
-    }
     if (t === "SynVowSeedance") {
         bindByModel(node, "model", v => {
-            const dj = v === "sd2.0-dj" || v === "sd2.0-特惠版";
-            const res4k = v === null || v === "seedance-2.0" || dj;
-            setCombo(node, "resolution", res4k ? SEEDANCE_RES_4K : SEEDANCE_RES_720, "720p");
-            setCombo(node, "ratio", dj ? SEEDANCE_DJ_RATIOS : SEEDANCE_RATIOS, dj ? "16:9" : "adaptive");
-            setFieldHidden(node, "with_audio", dj);
+            const spec = node.svInputs.required;
+            const rule = spec.model[1].sv_rules[v];
+            const durations = spec.duration[0];
+            setCombo(node, "resolution", rule?.resolutions ?? spec.resolution[0], spec.resolution[1].default);
+            setCombo(node, "ratio", rule?.ratios ?? spec.ratio[0], spec.ratio[1].default);
+            setCombo(node, "duration", rule ? durations.filter(d => Number(d) <= rule.seconds) : durations, spec.duration[1].default);
+            setFieldHidden(node, "with_audio", !!rule && !rule.audio);
+            for (const name in node.svInputs.optional) {
+                const image = /^image_(\d+)$/.exec(name);
+                if (image) setFieldHidden(node, name, !!rule && Number(image[1]) > rule.images);
+            }
         });
         return;
     }
@@ -190,7 +196,7 @@ function bindWidgetOptions(node) {
             const transparent = controlValue(node, "background") === "transparent";
             setFieldHidden(node, "background", v !== null && !is55);
             const fixedPng = !!is55 && transparent;
-            setFieldHidden(node, "output_format", fixedPng && inputSlot(node, "output_format")?.link != null);
+            setFieldHidden(node, "output_format", fixedPng);
             setCombo(node, "output_format", fixedPng ? ["png"] : ["png", "jpeg"], "png");
         });
         return;
@@ -238,7 +244,7 @@ function bindWidgetOptions(node) {
             const v = controlValue(node, "model_type");
             const n3 = v === "全能N3-稳定" || v === "nano-banana-3-wd";
             const mode = widget(node, "generation_mode");
-            if (v !== null && !n3 && mode && inputSlot(node, "generation_mode")?.link == null) mode.value = "生成";
+            if (v !== null && !n3 && mode) mode.value = "生成";
             const upscale = n3 && controlValue(node, "generation_mode") === "放大";
             const ch = v?.includes("全能N2-超惠") || v === "gemini-3.1-flash-image-preview-ch";
             const pro = !ch && /pro/i.test(v);
@@ -309,6 +315,10 @@ function bindWidgetOptions(node) {
             for (const name of ["duration", "title", "tags", "negative_tags"]) {
                 setFieldHidden(node, name, !custom);
             }
+            const hideWeights = kind === "翻唱" && !custom;
+            setFieldHidden(node, "style_weight", hideWeights);
+            setFieldHidden(node, "weirdness", hideWeights);
+            setFieldHidden(node, "audio_weight", hideWeights || kind === "生成音乐");
             setFieldHidden(node, "audio_path", kind === "生成音乐");
         });
         return;
@@ -333,10 +343,32 @@ function enhanceNode(node) {
 function migrateSynVowWorkflow(graph) {
     for (const node of graph.nodes || []) {
         const values = node.widgets_values;
-        if (!Array.isArray(values)) continue;
-        if (node.type === "SynVowSeedance2Video") {
+        const oldType = node.type;
+        if (oldType === "SynVowSeedance25" || oldType === "SynVowSeedance2Video") {
             node.type = "SynVowSeedance";
             if (node.properties) node.properties["Node name for S&R"] = node.type;
+        }
+        if (oldType === "SynVowSeedance25") {
+            for (const slot of node.inputs || []) {
+                if (slot.name === "generate_audio") slot.name = "with_audio";
+                if (slot.widget?.name === "generate_audio") slot.widget.name = "with_audio";
+            }
+            const named = node.widgets_values_named;
+            if (named && "generate_audio" in named) {
+                named.with_audio = named.generate_audio;
+                delete named.generate_audio;
+            }
+            if (Array.isArray(values) && typeof values[4] === "boolean") {
+                values.splice(1, 0, "seedance-2.5");
+                if (named) named.model = values[1];
+            }
+        }
+        if (!Array.isArray(values)) continue;
+        if (node.type === "SynVowSuno6" && ["v6-wild", "v6-mini"].includes(values[2])) {
+            values[2] = "v6";
+            if (node.widgets_values_named) node.widgets_values_named.version = "v6";
+        }
+        if (oldType === "SynVowSeedance2Video") {
             if (values[1] === "seedance2.0") values[1] = "seedance-2.0";
             if (typeof values[6] === "boolean") values.splice(6, 1);
             if (node.inputs?.[8]?.name === "video_path" || node.inputs?.length === 8) {
@@ -388,6 +420,7 @@ app.registerExtension({
 
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (!SYNVOW_NODE_TYPES.has(nodeData.name)) return;
+        nodeType.prototype.svInputs = nodeData.input;
         const orig = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function () {
             const result = orig?.apply(this, arguments);
@@ -402,7 +435,7 @@ app.registerExtension({
                 this._svRefreshQueued = true;
                 queueMicrotask(() => {
                     this._svRefreshQueued = false;
-                    bindWidgetOptions(this);
+                    this._svRefreshInputs();
                 });
             }
             return result;

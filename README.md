@@ -8,6 +8,12 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 
 ## Changelog
 
+### 2026-12-19
+
+1. `SynVow Seedance` now supports `sd2.6-特惠版` and `sd2.6-flash-特惠版`.
+2. `SynVow Suno` now supports `v6.1`.
+3. The profile panel now supports low-balance SMS alerts. Once you link a phone number, you can enable alerts, set a balance threshold, or turn alerts off.
+
 ### 2026-12-15
 
 `SynVow NanoBanana` and all three batch nodes now support `全能N3-低价` for text-to-image and image-to-image generation at 1K, 2K, and 4K.
@@ -316,9 +322,7 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 | Node | Model | Description |
 |------|-------|-------------|
 | SynVow wan-video | happywan-超惠 / happywan-Prime-超惠 / wan3.0-video-稳定 / wan3.0-video-企业 | Text/image/video/audio-reference video; 超惠 up to 45 seconds and 4k |
-| SynVow Seedance 2.5 | seedance-2.5 / seedance-2-5-flash / sd2.5-特惠版 | flash: 480p/720p; discount: 480p/720p/1080p/4k, duration 4–30 seconds |
-| SynVow Seedance | seedance-2.0-* | `/image/edit`: text/image/video/audio reference; outputs path/URL/info |
-| SynVow Seedance2.0 视频生成 (720P) | seedance_2_720p | `/image/edit` + `content[]`, fixed 720P; outputs path/URL/info |
+| SynVow Seedance | sd2.6-特惠版 / sd2.6-flash-特惠版 / seedance-2.5 / seedance-2-5-flash / sd2.5-特惠版 / seedance-2.0 / seedance-2.0-mini / seedance-2.0-fast / sd2.0-特惠版 | 2.0 supports 9 images and 4–15 seconds. 2.5 and 2.6 support 4–30 seconds and up to 21 images, except 2.6 Flash, which accepts up to 9. Defaults to sd2.6-特惠版. |
 | SynVow Grok Video | grok-1.5-video | Text/image-to-video (up to 6 reference images) |
 | SynVow Omni-Flash | omni-1.2-flash | Image/video-reference video, duration 3–15 seconds |
 | SynVow Muse Video | muse-video-稳定 | Up to 9 reference images, duration 2–10 seconds, 720p |
@@ -335,7 +339,7 @@ ComfyUI custom nodes for SynVow integration, including account login, image/vide
 
 | Node | Model | Description |
 |------|-------|-------------|
-| SynVow Suno 6 | suno6 / suno6-fc / suno6-yc | Generate / cover / extend, inspiration or custom (outputs `AUDIO`) |
+| SynVow Suno | v6.1 / v6 | Generate / cover / extend, inspiration or custom (outputs `AUDIO`) |
 | SynVow Doubao 语音 | seed-audio-1.5 / doubao-seed-audio-1.0 | 1.5: text, multimodal reference, stem split, video dubbing; 1.0 up to 3 reference clips |
 
 ### 💫SynVow_api/api/文本

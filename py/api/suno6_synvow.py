@@ -20,17 +20,16 @@ _TAG = "Suno6"
 _TASK_GENERATE = "生成音乐"
 _TASK_COVER = "翻唱"
 _TASK_EXTEND = "延长"
-_TASKS = [_TASK_GENERATE, _TASK_COVER, _TASK_EXTEND]
 _MODE_INSPIRE = "灵感"
 _MODE_CUSTOM = "自定义"
 _MODES = [_MODE_INSPIRE, _MODE_CUSTOM]
-_VERSIONS = ["v6", "v6-wild", "v6-mini"]
+_VERSIONS = ["v6.1", "v6"]
 _VOCALS = ["自动", "男", "女"]
 _VOCAL_API = {"男": "Male", "女": "Female"}
-_REQUEST_MODEL = {
-    _TASK_GENERATE: "suno6",
-    _TASK_COVER: "suno6-fc",
-    _TASK_EXTEND: "suno6-yc",
+_MODEL_SUFFIX = {
+    _TASK_GENERATE: "",
+    _TASK_COVER: "-fc",
+    _TASK_EXTEND: "-yc",
 }
 _SUCCESS = ("SUCCESS", "SUCCEED", "SUCCEEDED", "COMPLETED", "DONE", "FINISH", "FINISHED")
 _FAILURE = ("FAILURE", "FAILED", "ERROR", "EXCEPTION")
@@ -100,7 +99,7 @@ def _clamp_continue(raw):
 
 def _task(raw):
     v = str(raw or "").strip()
-    return v if v in _REQUEST_MODEL else _TASK_GENERATE
+    return v if v in _MODEL_SUFFIX else _TASK_GENERATE
 
 
 def _custom(raw):
@@ -108,8 +107,8 @@ def _custom(raw):
 
 
 def _version(raw):
-    v = str(raw or "").strip()
-    return v if v in _VERSIONS else _VERSIONS[0]
+    v = str(raw or "").strip() or _VERSIONS[0]
+    return v if v in _VERSIONS else "v6"
 
 
 def _vocal(raw):
@@ -149,7 +148,8 @@ def _build_body(
         raise ValueError("suno 翻唱灵感方式请填写灵感提示词" if kind == _TASK_COVER and not custom else "suno 请输入提示词")
     if kind == _TASK_GENERATE and custom and (not title or not style):
         raise ValueError("suno 自定义方式请填写标题" if not title else "suno 自定义方式请填写风格")
-    body = {"model": _REQUEST_MODEL[kind], "version": _version(version)}
+    version = _version(version)
+    body = {"model": f"suno{version[1:]}{_MODEL_SUFFIX[kind]}", "version": version}
     if kind != _TASK_GENERATE:
         if not audio_url:
             raise ValueError("suno 翻唱/延长请连接参考音频")
@@ -181,7 +181,7 @@ def _build_body(
                 body["duration"] = duration
         else:
             body["prompt"] = prompt
-        _apply_weights(body, style_weight, weirdness, audio_weight, "weirdness_constraint")
+        _apply_weights(body, style_weight, weirdness, 0, "weirdness_constraint")
     vocal = _vocal(vocal_gender)
     if (kind == _TASK_EXTEND or not instrumental) and vocal:
         body["vocal_gender"] = vocal
@@ -251,9 +251,9 @@ class SynVowSuno6:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "task_kind": (_TASKS, {"default": _TASK_GENERATE}),
+                "task_kind": (list(_MODEL_SUFFIX), {"default": _TASK_GENERATE}),
                 "mode": (_MODES, {"default": _MODE_INSPIRE}),
-                "version": (_VERSIONS, {"default": "v6"}),
+                "version": (_VERSIONS, {"default": _VERSIONS[0]}),
                 "instrumental": ("BOOLEAN", {"lazy": True, "default": False}),
                 "vocal_gender": (_VOCALS, {"lazy": True, "default": "自动"}),
                 "style_weight": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0, "step": 0.01}),

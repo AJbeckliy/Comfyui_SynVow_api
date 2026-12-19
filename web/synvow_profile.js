@@ -1,7 +1,7 @@
 /**
  * SynVow 个人中心对话框
  */
-import { $el, getToken, injectStyle, API_BASE, authedGet, postJson, escapeHtml } from "./dom.js";
+import { $el, getToken, injectStyle, authedGet, postJson, putJson, escapeHtml } from "./dom.js";
 import { showLoginDialog, clearAuthFile } from "./synvow_login.js";
 
 const SUPPORT_WECHAT_ID = "manhualvren";
@@ -24,8 +24,8 @@ export function showProfileDialog() {
 
     injectStyle("sv-profile-style", `
         .sv-profile-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.7); display:flex; justify-content:center; align-items:center; z-index:10001; }
-        .sv-profile-dialog { background:linear-gradient(180deg,#1a2a3a,#0d1a24); border-radius:12px; padding:30px; width:920px; max-width:94vw; max-height:86vh; overflow:auto; position:relative; }
-        .sv-team { margin-top:8px; padding-top:14px; border-top:1px solid #334455; }
+        .sv-profile-dialog { background:linear-gradient(180deg,#1a2a3a,#0d1a24); border-radius:12px; padding:30px; box-sizing:border-box; width:700px; font-size:14px; color:#e2e8f0; max-width:94vw; max-height:86vh; overflow:auto; position:relative; }
+        .sv-team { margin-top:16px; max-height:280px; overflow:auto; padding-top:12px; border-top:1px solid #334455; }
         .sv-team-head { color:#8899aa; font-size:14px; margin-bottom:10px; }
         .sv-team-line { display:flex; gap:8px; margin-bottom:10px; }
         .sv-team-input { width:160px; background:#0d1a24; border:1px solid #334455; border-radius:4px; padding:6px 10px; color:white; }
@@ -41,22 +41,33 @@ export function showProfileDialog() {
         .sv-profile-close { position:absolute; top:16px; right:16px; background:none; border:none; color:#667788; font-size:24px; cursor:pointer; }
         .sv-profile-close:hover { color:white; }
         .sv-profile-loading { text-align:center; color:#667788; padding:40px; }
-        .sv-profile-row { display:flex; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:16px; }
+        .sv-profile-row { display:flex; align-items:center; margin-bottom:16px; flex-wrap:wrap; gap:8px; }
         .sv-profile-label { color:#8899aa; font-size:14px; }
         .sv-profile-value { color:white; font-size:14px; font-weight:bold; }
-        .sv-profile-link { color:#2dd4bf; font-size:13px; cursor:pointer; margin-left:8px; }
+        .sv-profile-link { color:#2dd4bf; font-size:13px; cursor:pointer; }
         .sv-profile-link:hover { text-decoration:underline; }
         .sv-profile-muted { color:#8899aa; font-weight:normal; }
         .sv-profile-copy { width:14px; height:14px; cursor:pointer; color:#8899aa; flex-shrink:0; }
         .sv-profile-copy:hover { color:#2dd4bf; }
         .sv-profile-ml-auto { margin-left:auto; }
         .sv-profile-ml { margin-left:24px; }
-        .sv-currency-unit { font-size:12px; font-weight:normal; margin-left:4px; color:#8899aa; }
-        .sv-profile-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-bottom:24px; padding:16px; background:#1e3a4a; border-radius:8px; }
-        .sv-profile-stat { text-align:center; }
+        .sv-profile-id { margin-top:-10px; margin-bottom:12px; }
+        .sv-profile-id .sv-profile-muted { font-size:13px; }
+        .sv-currency-unit { font-size:10px; margin-left:4px; }
+        .sv-profile-stat { text-align:left; margin-bottom:24px; padding:16px 20px; background:#1e3a4a; border-radius:8px; }
+        .sv-profile-bindings { column-gap:16px; }
+        .sv-profile-bindings > div { display:flex; align-items:center; gap:4px; }
+        .sv-profile-bindings .sv-profile-value { margin-left:-4px; }
+        #sv-balance-reminder { font-size:13px; color:#b5c4d2; }
+        #sv-balance-reminder [role="switch"] { display:flex; align-items:center; box-sizing:border-box; width:30px; height:17px; padding:2px; border:0; border-radius:12px; background:#89939d; cursor:pointer; }
+        #sv-balance-reminder [role="switch"]::before { content:""; width:13px; height:13px; border-radius:50%; background:white; }
+        #sv-balance-reminder [aria-checked="true"] { background:#14b8a6; justify-content:flex-end; }
+        #sv-balance-reminder .sv-team-input { width:96px; padding:3px 6px; font:inherit; }
+        #sv-balance-reminder .sv-profile-link { background:none; border:0; padding:0; }
+        #sv-balance-reminder button:disabled { opacity:.55; cursor:default; }
         .sv-profile-stat-label { color:#8899aa; font-size:12px; margin-bottom:4px; }
         .sv-profile-stat-value { color:#2dd4bf; font-size:18px; font-weight:bold; }
-        .sv-profile-bind-status { padding:2px 8px; border-radius:4px; font-size:12px; }
+        .sv-profile-bind-status { padding:2px 8px; border-radius:999px; font-size:12px; }
         .sv-profile-bind-yes { background:#22c55e20; color:#22c55e; }
         .sv-profile-bind-no { background:#ef444420; color:#ef4444; }
         .sv-profile-btn { background:#1e3a4a; border:1px solid #334455; border-radius:4px; padding:6px 12px; color:white; font-size:13px; cursor:pointer; }
@@ -70,7 +81,7 @@ export function showProfileDialog() {
         .sv-wechat-qr-close { background:#1e3a4a; border:1px solid #334455; border-radius:4px; padding:6px 16px; color:white; font-size:13px; cursor:pointer; }
         .sv-role-tag { display:inline-flex; align-items:center; padding:3px 12px; border-radius:999px; font-size:13px; font-weight:500; }
         .sv-role-user { background:#f1f5f9; color:#64748b; }
-        .sv-role-business { background:#fff6e8; color:#e8a317; }
+        .sv-role-business { background:#f59e0b20; color:#fbbf24; }
         .sv-role-moderator { background:#eef4ff; color:#3b82f6; }
         .sv-role-admin { background:#fff1e0; color:#f59e0b; }
         .sv-role-super_admin { background:#f3e8ff; color:#9333ea; }
@@ -114,13 +125,13 @@ export function showProfileDialog() {
         }
 
         let user = JSON.parse(localStorage.getItem("sv_user") || "{}");
-        const headers = { "Authorization": `Bearer ${token}` };
 
         try {
             const [summaryRes, userRes] = await Promise.all([
-                fetch(`${API_BASE}/account/summary`, { headers }).then(r => r.json()).catch(() => null),
-                fetch(`${API_BASE}/user/info`, { headers }).then(r => r.json()).catch(() => null),
+                authedGet("/account/summary", token).catch(() => null),
+                authedGet("/user/info", token).catch(() => null),
             ]);
+            if (!contentDiv.isConnected || token !== getToken()) return;
             if (userRes?.code === 200 && userRes.data) {
                 user = { ...user, ...userRes.data };
                 localStorage.setItem("sv_user", JSON.stringify(user));
@@ -145,7 +156,7 @@ export function showProfileDialog() {
                         ${roleKey === "user" ? `<span class="sv-profile-link" id="sv-upgrade-btn">升级了解</span>` : ""}
                         <span class="sv-profile-link sv-profile-btn-danger sv-profile-ml-auto" id="sv-logout-btn">退出登录</span>
                     </div>
-                    <div class="sv-profile-row">
+                    <div class="sv-profile-row sv-profile-id">
                         <span class="sv-profile-label">用户ID：</span>
                         <span class="sv-profile-value sv-profile-muted">${userId || "-"}</span>
                         ${userId ? copySvg : ""}
@@ -153,14 +164,12 @@ export function showProfileDialog() {
                         <span class="sv-profile-link" id="sv-set-pwd-btn">设置密码</span>
                         <span class="sv-profile-link" id="sv-change-pwd-btn">修改密码</span>
                     </div>
-                    <div class="sv-profile-stats" style="grid-template-columns:1fr;">
-                        <div class="sv-profile-stat">
-                            <div class="sv-profile-stat-label">当前余额</div>
-                            <div class="sv-profile-stat-value">${fmt(summary.current_balance ?? summary.balance)}<span class="sv-currency-unit">星币</span></div>
-                        </div>
+                    <div class="sv-profile-stat">
+                        <div class="sv-profile-stat-label">当前余额</div>
+                        <div class="sv-profile-stat-value">${fmt(summary.current_balance ?? summary.balance)}<span class="sv-currency-unit">星币</span></div>
                     </div>
-                    <div class="sv-profile-row" style="gap:20px;">
-                        <div style="display:flex;align-items:center;gap:8px;">
+                    <div class="sv-profile-row sv-profile-bindings">
+                        <div>
                             <span class="sv-profile-label">手机号：</span>
                             <span class="sv-profile-value">${escapeHtml(maskPhone(user.phone_number))}</span>
                             ${user.phone_number
@@ -168,14 +177,14 @@ export function showProfileDialog() {
                                 : `<span class="sv-profile-bind-status sv-profile-bind-no">未绑定</span><span class="sv-profile-link" id="sv-bind-phone-btn">绑定</span>`
                             }
                         </div>
-                        <div style="display:flex;align-items:center;gap:8px;">
+                        <div>
                             <span class="sv-profile-label">微信：</span>
                             ${wechatBound
                                 ? `<span class="sv-profile-bind-status sv-profile-bind-yes">已绑定</span>`
                                 : `<span class="sv-profile-bind-status sv-profile-bind-no">未绑定</span><span class="sv-profile-link" id="sv-bind-wechat-btn">绑定</span>`
                             }
                         </div>
-                        <div style="display:flex;align-items:center;gap:8px;">
+                        <div>
                             <span class="sv-profile-label">邮箱：</span>
                             <span class="sv-profile-value">${escapeHtml(maskEmail(user.email))}</span>
                             ${user.email
@@ -184,9 +193,11 @@ export function showProfileDialog() {
                             }
                         </div>
                     </div>
+                    <div class="sv-profile-row" id="sv-balance-reminder"></div>
                     <div id="sv-team-root"></div>
                 `;
 
+                renderReminder(contentDiv.querySelector("#sv-balance-reminder"), token, !!user.phone_number);
                 document.getElementById('sv-edit-nickname-btn').onclick = () => showEditNicknameDialog(user.nickname || '');
                 document.getElementById('sv-change-pwd-btn').onclick = () => {
                     if (!user.phone_number) { alert('请先绑定手机号码再修改密码'); return; }
@@ -442,12 +453,7 @@ async function startWechatBind(token, user) {
     // 1. 获取绑定 URL
     let bindUrl, state;
     try {
-        const res = await fetch(`${API_BASE}/auth/wechat/bind/url`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-            body: JSON.stringify({ user_id: Number(userId) })
-        });
-        const data = await res.json();
+        const data = await postJson("/auth/wechat/bind/url", { user_id: Number(userId) }, token);
         if (data.code !== 200 || !data.data) { alert(data.message || '获取微信授权链接失败'); return; }
         bindUrl = data.data.bind_url || data.data.login_url || data.data.url;
         state = data.data.state;
@@ -486,12 +492,7 @@ async function startWechatBind(token, user) {
     if (state) {
         pollTimer = setInterval(async () => {
             try {
-                const res = await fetch(`${API_BASE}/auth/wechat/bind/status`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                    body: JSON.stringify({ state })
-                });
-                const data = await res.json();
+                const data = await postJson("/auth/wechat/bind/status", { state }, token);
                 if (data.code === 200) {
                     stopPoll();
                     qrModal.remove();
@@ -542,14 +543,9 @@ function showEditNicknameDialog(currentNickname) {
             return;
         }
 
-        const token = localStorage.getItem("sv_token");
+        const token = getToken();
         try {
-            const res = await fetch(`${API_BASE}/user/info`, {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                body: JSON.stringify({ nickname: newNickname })
-            });
-            const data = await res.json();
+            const data = await putJson("/user/info", { nickname: newNickname }, token);
             if (data.code === 200) {
                 // 更新本地存储的用户信息
                 const user = JSON.parse(localStorage.getItem("sv_user") || "{}");
@@ -640,14 +636,9 @@ function showChangePasswordDialog() {
         if (newPwd.length < 6) { alert('新密码至少6位'); return; }
         if (newPwd !== confirmPwd) { alert('两次输入的新密码不一致'); return; }
 
-        const token = localStorage.getItem("sv_token");
+        const token = getToken();
         try {
-            const res = await fetch(`${API_BASE}/auth/change-password`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                body: JSON.stringify({ old_password: oldPwd, new_password: newPwd })
-            });
-            const data = await res.json();
+            const data = await postJson("/auth/change-password", { old_password: oldPwd, new_password: newPwd }, token);
             if (data.code === 200) {
                 alert('密码修改成功');
                 closeModal();
@@ -660,15 +651,87 @@ function showChangePasswordDialog() {
     };
 }
 
+async function renderReminder(row, token, bound) {
+    let state, busy = false;
+    const label = $el("span.sv-profile-label", { textContent: "余额提醒" });
+    const hint = $el("span.sv-profile-muted", { role: "status" });
+    const link = (textContent, onclick) => $el("button.sv-profile-link", { type: "button", textContent, onclick });
+    const toggle = $el("button", {
+        type: "button", role: "switch", "aria-label": "余额提醒", disabled: true,
+        "aria-checked": "false", onclick: () => sync(!state.enabled),
+    });
+    if (!bound) {
+        row.replaceChildren(label, toggle, "请先绑定手机号", link("绑定", () => showBindAccountDialog("phone")));
+        return;
+    }
+
+    const path = "/account/balance-reminder";
+    const current = () => row.isConnected && token === getToken();
+    function draw(edit = false) {
+        const { enabled, threshold, min, max, available } = state;
+        toggle.disabled = edit;
+        toggle.setAttribute("aria-checked", String(enabled));
+        const value = edit ? $el("input.sv-team-input", {
+            type: "number", min, max, step: "0.01", value: threshold, "aria-label": "余额低于",
+        }) : $el("strong", { textContent: threshold.toFixed(2) });
+        row.replaceChildren(label, toggle, "余额低于", value, "星币时短信提醒");
+        if (edit) {
+            const save = () => {
+                const n = value.valueAsNumber;
+                if (!Number.isFinite(n) || n < min || n > max || Number(n.toFixed(2)) !== n) {
+                    hint.textContent = `请输入 ${min} 至 ${max} 之间的金额，最多两位小数`;
+                    return;
+                }
+                return sync(true, n);
+            };
+            value.onkeydown = e => {
+                if (e.key === "Enter") save();
+                if (e.key === "Escape" && !busy) draw();
+            };
+            row.append(link("保存", save), link("取消", () => draw()));
+            value.focus();
+        } else if (enabled) {
+            row.append(link("修改", () => draw(true)));
+        }
+        hint.textContent = available ? "" : "短信服务暂未启用，当前仅保存设置。";
+        row.append(hint);
+    }
+
+    async function sync(enabled, threshold = state?.threshold) {
+        if (busy || !current()) return;
+        busy = true;
+        const controls = row.querySelectorAll("input, button:not(:disabled)");
+        controls.forEach(el => el.disabled = true);
+        try {
+            const res = enabled === undefined ? await authedGet(path, token)
+                : await putJson(path, { enabled, threshold }, token);
+            if (!current()) return;
+            if (res?.code !== 200 || !res.data) throw new Error(res?.message || "余额提醒暂不可用");
+            state = res.data;
+            draw();
+        } catch (error) {
+            if (!current()) return;
+            hint.textContent = error.message || "网络错误，请稍后重试";
+            if (!state) row.replaceChildren(label, toggle, hint, link("重试", () => sync()));
+        } finally {
+            busy = false;
+            controls.forEach(el => el.disabled = false);
+        }
+    }
+    hint.textContent = "加载中…";
+    row.replaceChildren(label, toggle, hint);
+    await sync();
+}
+
 function maskPhone(phone) {
     const p = String(phone || "");
-    if (!p) return "未绑定";
+    if (!p) return "";
     return p.length >= 11 ? p.substring(0, 3) + "****" + p.substring(7) : p;
 }
 
 function maskEmail(email) {
     const v = String(email || "");
-    if (!v) return "未绑定";
+    if (!v) return "";
     const at = v.indexOf("@");
     if (at <= 0) return v;
     const local = v.slice(0, at);
@@ -689,13 +752,8 @@ function copyText(text, okMsg) {
 function isValidMobile(phone) { return /^1\d{10}$/.test(phone); }
 function isValidEmail(email) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || "").trim()); }
 
-async function postAuth(path, body) {
-    const res = await fetch(`${API_BASE}${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${getToken()}` },
-        body: JSON.stringify(body),
-    });
-    return res.json();
+function postAuth(path, body) {
+    return postJson(path, body, getToken());
 }
 
 function openProfileModal(innerHtml) {

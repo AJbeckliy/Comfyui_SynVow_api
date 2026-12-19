@@ -67,6 +67,8 @@ MODEL_DISPLAY_NAMES = {
     "grok-image-1.5-稳定": "GK1.5-稳定",
     "grok-image-2.0-wd": "GK2.0-稳定",
     # 视频
+    "sd2.6-ch": "sd2.6-特惠版",
+    "sd2.6-flash-ch": "sd2.6-flash-特惠版",
     "doubao-seedance-2.5": "seedance-2.5",
     "sd2.5-dj": "sd2.5-特惠版",
     "sd2.0-dj": "sd2.0-特惠版",
@@ -80,6 +82,9 @@ MODEL_DISPLAY_NAMES = {
     "wan3.0-video-wd": "wan3.0-video-稳定",
     "wan3.0-video-qy": "wan3.0-video-企业",
     # 音频
+    "suno6.1": "Suno 6.1",
+    "suno6.1-fc": "Suno 6.1",
+    "suno6.1-yc": "Suno 6.1",
     "suno6": "Suno 6",
     "suno6-fc": "Suno 6",
     "suno6-yc": "Suno 6",

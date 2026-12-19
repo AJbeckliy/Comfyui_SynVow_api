@@ -8,6 +8,12 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 
 ## 更新日志
 
+### 2026-12-19
+
+1. `SynVow Seedance` 节点，新增 `sd2.6-特惠版`和 `sd2.6-flash-特惠版`。
+2. `SynVow Suno` 新增 `v6.1`模型。
+3. 个人中心新增余额短信提醒。绑定手机号后可开启提醒、设置提醒额度或关闭提醒。
+
 ### 2026-12-15
 
 `SynVow NanoBanana`（含三种批量节点）新增 `全能N3-低价`，支持 1K、2K、4K 文生图和图生图。。
@@ -316,9 +322,7 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 | 节点名称 | 模型 | 描述 |
 |----------|------|------|
 | SynVow wan-video | happywan-超惠 / happywan-Prime-超惠 / wan3.0-video-稳定 / wan3.0-video-企业 | 文/图/视频/音频参考生视频；超惠最长 45 秒，可到 4k |
-| SynVow Seedance 2.5 | seedance-2.5 / seedance-2-5-flash / sd2.5-特惠版 | flash 仅 480p/720p；特惠版 480p/720p/1080p/4k，时长 4～30 秒 |
-| SynVow Seedance | seedance-2.0-* | `/image/edit`：文/图/视频/音频参考；输出路径/URL/信息 |
-| SynVow Seedance2.0 视频生成 (720P) | seedance_2_720p | `/image/edit` + `content[]`，固定 720P；输出路径/URL/信息 |
+| SynVow Seedance | sd2.6-特惠版 / sd2.6-flash-特惠版 / seedance-2.5 / seedance-2-5-flash / sd2.5-特惠版 / seedance-2.0 / seedance-2.0-mini / seedance-2.0-fast / sd2.0-特惠版 | 2.0 支持 9 张参考图、4～15 秒。2.5 和 2.6 支持 4～30 秒，最多 21 张参考图，2.6 Flash 最多 9 张。默认使用 sd2.6-特惠版。 |
 | SynVow Grok Video | grok-1.5-video | 文/图生视频（最多 6 张参考图） |
 | SynVow Omni-Flash | omni-1.2-flash | 图/视频参考生视频，时长 3～15 秒 |
 | SynVow Muse Video | muse-video-稳定 | 最多 9 张参考图，时长 2～10 秒，720p |
@@ -335,7 +339,7 @@ ComfyUI 用于 SynVow 集成的自定义节点，支持账号登录、图像/视
 
 | 节点名称 | 模型 | 描述 |
 |----------|------|------|
-| SynVow Suno 6 | suno6 / suno6-fc / suno6-yc | 生成 / 翻唱 / 延长，灵感或自定义（输出 `AUDIO`） |
+| SynVow Suno | v6.1 / v6 | 生成 / 翻唱 / 延长，灵感或自定义（输出 `AUDIO`） |
 | SynVow Doubao 语音 | seed-audio-1.5 / doubao-seed-audio-1.0 | 1.5：文生、多模态参考、分轨、视频翻配；1.0 最多 3 段参考音频 |
 
 ### 💫SynVow_api/api/文本

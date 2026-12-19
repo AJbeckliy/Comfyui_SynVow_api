@@ -603,3 +603,22 @@ def poll_edit_task(api_key, task_id, model, tag, consumption_id="", timeout=2700
         if label in _SUCCESS or (check_success and check_success(inner)[0]):
             result = pick_url(inner) if pick_url else extract_result_url(inner)
             return result or fail("任务成功但无结果 URL")
+
+
+def run_video_task(api_key, body, tag, prefix, seed, kwargs):
+    used_model = body["model"]
+    task_id, consumption_id = submit_edit_async(api_key, body, tag)
+    url = poll_edit_task(api_key, task_id, used_model, tag, consumption_id=consumption_id)
+    path = download_video(
+        url, task_id, kwargs.get("save_path") or "", prefix=prefix,
+        filename=kwargs.get("filename") or "",
+    ) or ""
+    info = json.dumps({
+        **video_download_status(path),
+        "task_id": task_id,
+        "model": used_model,
+        "video_url": url,
+        "video_path": path,
+        "seed": seed,
+    }, ensure_ascii=False)
+    return (path, url, info)

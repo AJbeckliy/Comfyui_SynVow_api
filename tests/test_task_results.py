@@ -140,7 +140,9 @@ class TaskResultTests(unittest.TestCase):
     def test_video_retains_remote_url_on_failed_download(self):
         with patch.object(seedance.synvow_auth, "read_api_key", return_value="mock"), patch.object(
             seedance.synvow_auth, "refresh_balance"
-        ), patch.object(seedance, "_run_once", return_value=("", "https://test/video", "task_a", "seedance-2.0")):
+        ), patch.object(media, "submit_edit_async", return_value=("task_a", "bill")), patch.object(
+            media, "poll_edit_task", return_value="https://test/video"
+        ), patch.object(media, "download_video", return_value=""):
             path, url, info = seedance.SynVowSeedance().generate_video("demo", "seedance-2.0", "1:1", "5", "720p", with_audio=True)
         self.assertEqual(path, "")
         self.assertEqual(url, "https://test/video")

@@ -72,6 +72,8 @@ _JWT_ROUTES = [
     ("POST", "/sv_api/api-key",                     "/api-key",                     True),
     ("PUT",  "/sv_api/user/info",                   "/user/info",                   True),
     ("GET",  "/sv_api/account/balance",             "/account/balance",             False),
+    ("GET",  "/sv_api/account/balance-reminder",    "/account/balance-reminder",    False),
+    ("PUT",  "/sv_api/account/balance-reminder",    "/account/balance-reminder",    True),
     ("GET",  "/sv_api/account/team",                "/account/team",                False),
     ("POST", "/sv_api/account/team/invite",         "/account/team/invite",         True),
     ("GET",  "/sv_api/account/info",                "/account/info",                False),
@@ -133,6 +135,28 @@ def _register_routes():
                 return await _proxy("POST", _ep, req, with_body=_bd, auth="apikey")
 
 _register_routes()
+
+
+def migrate_media_prompt(request):
+    """API-format prompts bypass the browser's workflow migration."""
+    prompt = request.get("prompt")
+    if not isinstance(prompt, dict):
+        return request
+    for node in prompt.values():
+        if not isinstance(node, dict) or not isinstance(node.get("inputs"), dict):
+            continue
+        inputs = node["inputs"]
+        if node.get("class_type") == "SynVowSeedance25":
+            node["class_type"] = "SynVowSeedance"
+            inputs.setdefault("with_audio", inputs.pop("generate_audio", True))
+            inputs.setdefault("model", "seedance-2.5")
+        elif node.get("class_type") == "SynVowSuno6" and inputs.get("version") in ("v6-wild", "v6-mini"):
+            inputs["version"] = "v6"
+    return request
+
+
+if hasattr(server.PromptServer.instance, "add_on_prompt_handler"):
+    server.PromptServer.instance.add_on_prompt_handler(migrate_media_prompt)
 
 
 # ---------------------------------------------------------------------------

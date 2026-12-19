@@ -1,6 +1,5 @@
 ﻿/**
  * SynVow 菜单按钮扩展 - 独立悬浮框
- * 布局: ⠿ | SV主按钮 | 👤用户按钮 | 公告 | ⚙设置按钮
  */
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
@@ -44,7 +43,7 @@ function applyLowBalance(low) {
     const warn = document.getElementById("sv-balance-warn");
     if (btn) {
         btn.classList.toggle("sv-balance-low", low);
-        btn.title = low ? "余额低于 3 元，请及时充值" : "";
+        btn.title = low ? `余额低于 ${LOW_BALANCE} 星币，请及时充值` : "";
     }
     if (warn) warn.hidden = !low;
 }
@@ -105,18 +104,11 @@ app.registerExtension({
             }
             .sv-user-btn:hover { background: #484848; }
             .sv-user-icon { font-size: 14px; line-height: 1; }
-            /* 设置按钮 */
-            .sv-settings-btn {
-                background: #3a3a3a; color: #ccc; border: none;
-                padding: 7px 10px; font-size: 16px; cursor: pointer;
-                border-radius: 6px; line-height: 1; position: relative;
-            }
             .sv-team-dot {
                 position: absolute; top: 2px; right: 2px; width: 7px; height: 7px;
                 border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 1.5px #2a2a2a;
             }
             .sv-dropdown-item .sv-team-dot { position: static; margin-left: 6px; box-shadow: none; }
-            .sv-settings-btn:hover { background: #484848; color: white; }
             .sv-announcement-btn {
                 background: #3a3a3a; color: #ddd; border: none;
                 padding: 7px 11px; font-size: 13px; cursor: pointer;
@@ -138,11 +130,11 @@ app.registerExtension({
                 padding: 9px 14px; cursor: pointer; color: white; font-size: 13px;
                 display: flex; align-items: center; gap: 8px;
             }
+            #sv-user-menu .sv-dropdown-item:last-child { color: #ff6b6b; }
             .sv-dropdown-item:hover { background: #444; }
             .sv-dropdown-item:first-child { border-radius: 6px 6px 0 0; }
             .sv-dropdown-item:last-child  { border-radius: 0 0 6px 6px; }
             .sv-divider { height:1px; background:#444; margin:2px 0; }
-            .sv-balance-row { padding:7px 14px; color:#888; font-size:12px; pointer-events:none; }
         `;
         document.head.appendChild(style);
 
@@ -173,8 +165,42 @@ app.registerExtension({
         ]);
         userBtn.appendChild(userLabel);
 
+        const accountAction = (open) => () => {
+            hideMenus();
+            if (getToken()) open();
+            else showLoginDialog();
+        };
+
+        function menuItem(label, path, onclick, ...extras) {
+            const item = $el("div.sv-dropdown-item", { onclick, innerHTML:
+                `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`
+            });
+            item.append(label, ...extras);
+            return item;
+        }
+
+        const rechargeItem = () => menuItem("充值星币", "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 7v10M7 12h10", accountAction(showRechargeDialog));
+        const consumptionItem = () => menuItem("消费记录", "M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6M9 13h5", accountAction(showConsumptionRecordsDialog));
+
+        mainMenu.append(
+            rechargeItem(),
+            menuItem("刷新余额", "M21 3v6h-6M3 21v-6h6M3 10a9 9 0 0 1 15-5l3 4M21 14a9 9 0 0 1-15 5l-3-4", () => {
+                hideMenus();
+                window.synvowRefreshAccount?.();
+            }),
+            consumptionItem()
+        );
+
         const userMenu = $el("div.sv-dropdown", { id: "sv-user-menu" }, [
-            $el("div.sv-dropdown-item", { textContent: "退出登录", style: { color: "#ff6b6b" }, onclick: () => {
+            menuItem("个人中心", "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2",
+                accountAction(showProfileDialog), $el("span.sv-team-dot", { hidden: true })),
+            rechargeItem(),
+            menuItem("充值记录", "M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l4 2", accountAction(showRechargeRecordsDialog)),
+            consumptionItem(),
+            menuItem("邀请有礼", "M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8C1 8 6-4 12 8C23 8 18-4 12 8", accountAction(showInviteDialog)),
+            menuItem("模型价格", "M3 3h9l10 10-9 9L3 12zM9 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0", accountAction(showModelPriceDialog)),
+            $el("div.sv-divider"),
+            menuItem("退出登录", "M10 3H4v18h6M10 12h12M17 7l5 5-5 5", () => {
                 hideMenus();
                 if (confirm("确定要退出登录吗？")) {
                     localStorage.removeItem("sv_token");
@@ -185,28 +211,10 @@ app.registerExtension({
                     setBalanceDefault();
                     clearAuthFile();
                 }
-            }})
+            })
         ]);
         userMenu.style.right = "0";
-
-        const settingsBtn = $el("button.sv-settings-btn", { id: "sv-settings-btn" }, [
-            document.createTextNode("⚙"),
-            $el("span.sv-team-dot", { hidden: true }),
-        ]);
-
-        const settingsMenu = $el("div.sv-dropdown", { id: "sv-settings-menu" }, [
-            $el("div.sv-dropdown-item", { onclick: () => { hideMenus(); getToken() ? showProfileDialog() : showLoginDialog(); } }, [
-                document.createTextNode("个人中心"),
-                $el("span.sv-team-dot", { hidden: true }),
-            ]),
-            $el("div.sv-dropdown-item", { textContent: "充值星币", onclick: () => { hideMenus(); getToken() ? showRechargeDialog() : showLoginDialog(); } }),
-            $el("div.sv-dropdown-item", { textContent: "充值记录", onclick: () => { hideMenus(); getToken() ? showRechargeRecordsDialog() : showLoginDialog(); } }),
-            $el("div.sv-dropdown-item", { textContent: "消费记录", onclick: () => { hideMenus(); getToken() ? showConsumptionRecordsDialog() : showLoginDialog(); } }),
-            $el("div.sv-dropdown-item", { textContent: "邀请有礼", onclick: () => { hideMenus(); getToken() ? showInviteDialog() : showLoginDialog(); } }),
-            $el("div.sv-dropdown-item", { textContent: "模型价格", onclick: () => { hideMenus(); getToken() ? showModelPriceDialog() : showLoginDialog(); } }),
-            $el("div.sv-divider"),
-        ]);
-        settingsMenu.style.right = "0";
+        userMenu.style.overflowY = "auto";
 
         const userBtnWrap = $el("div", { style: "position:relative" }, [userBtn, userMenu]);
         const announcementBtn = $el("button.sv-announcement-btn", {
@@ -217,10 +225,9 @@ app.registerExtension({
                 showAnnouncementDialog(announcementBtn);
             },
         });
-        const settingsBtnWrap = $el("div", { style: "position:relative" }, [settingsBtn, settingsMenu]);
 
         const float = $el("div", { id: "synvow-float" }, [
-            dragHandle, mainBtnWrap, userBtnWrap, announcementBtn, settingsBtnWrap
+            dragHandle, mainBtnWrap, userBtnWrap, announcementBtn
         ]);
         document.body.appendChild(float);
 
@@ -257,27 +264,26 @@ app.registerExtension({
         function hideMenus() {
             mainMenu.classList.remove("show");
             userMenu.classList.remove("show");
-            settingsMenu.classList.remove("show");
         }
 
         mainBtn.addEventListener("click", (e) => {
             e.stopPropagation();
             mainMenu.classList.toggle("show");
             userMenu.classList.remove("show");
-            settingsMenu.classList.remove("show");
-        });
-
-        settingsBtn.addEventListener("click", (e) => {
-            e.stopPropagation();
-            settingsMenu.classList.toggle("show");
-            userMenu.classList.remove("show");
         });
 
         userBtn.addEventListener("click", (e) => {
             e.stopPropagation();
             if (getToken()) {
-                userMenu.classList.toggle("show");
-                settingsMenu.classList.remove("show");
+                if (userMenu.classList.toggle("show")) {
+                    const rect = userBtnWrap.getBoundingClientRect();
+                    const below = window.innerHeight - rect.bottom;
+                    const above = below < userMenu.scrollHeight + 6 && rect.top > below;
+                    userMenu.style.top = above ? "auto" : "calc(100% + 6px)";
+                    userMenu.style.bottom = above ? "calc(100% + 6px)" : "auto";
+                    userMenu.style.maxHeight = ((above ? rect.top : below) - 10) + "px";
+                }
+                mainMenu.classList.remove("show");
             } else {
                 hideMenus();
                 showLoginDialog();
@@ -369,12 +375,8 @@ app.registerExtension({
             await refreshBalance();
         };
 
-        mainMenu.appendChild($el("div.sv-dropdown-item", { innerHTML: `<img src="/extensions/Comfyui_SynVow_api/xb_icon.svg" style="width:16px;height:16px"> 充值星币`, onclick: () => { hideMenus(); getToken() ? showRechargeDialog() : showLoginDialog(); } }));
-        mainMenu.appendChild($el("div.sv-dropdown-item", { textContent: "🔄 刷新余额", onclick: () => { hideMenus(); window.synvowRefreshAccount?.(); } }));
-        mainMenu.appendChild($el("div.sv-dropdown-item", { textContent: "📋 消费记录", onclick: () => { hideMenus(); getToken() ? showConsumptionRecordsDialog() : showLoginDialog(); } }));
-
-            window.addEventListener("sv-team-apply", (event) => setTeamDot(Boolean(event.detail)));
-            api.addEventListener("synvow_refresh_balance", () => {
+        window.addEventListener("sv-team-apply", (event) => setTeamDot(Boolean(event.detail)));
+        api.addEventListener("synvow_refresh_balance", () => {
             window.synvowRefreshAccount?.();
         });
 
